@@ -1,0 +1,72 @@
+# Limitations
+
+What counterfix does not do, or has not been shown to do, in 0.5. Each point links to the
+evidence. Measured numbers and their dates are in [Measured results](results.md).
+
+## Fixes
+
+* **The real-model fix rates are not re-measured with the 0.5 engine.** The fix rates in
+  the README and [Measured results](results.md#verified-fixes) were measured with the 0.4.x
+  engine (2026-11-12). 0.5 scores re-runs more strictly, so they may move. The rates for 0.5
+  in [Verified fixes](fixes.md) come from simulations with fake models. A live smoke test
+  (Groq, 2026-11-15) shows the engine works on a real model, not how often it fixes.
+* **"Verified" is a statistical statement about re-runs**, not a proof: a change passed
+  clearly more often than a plain retry (one-sided Fisher exact test, 5 % across the
+  search). Re-runs are assumed independent: at temperature 0, or with cached replies, six
+  re-runs carry about as much information as one.
+* **Only `verified` is a claim.** The other statuses describe the runs;
+  `regression_detected` fires on a new failure in a single run, and partial fixes are not
+  combined and verified together.
+* **Checks are only as good as the judge.** Judged failure types (F3-F9, F11, F13, F14)
+  were measured on small labelled sets written for counterfix (precision 0.33 to 1.00 by
+  type; see [Detection](results.md#detection)). Judge confidence is not calibrated.
+* **`gold_passage` (F10)** without your `check=` is verified by containment of the reference
+  answer, which is not a correctness check.
+* **Shipped model profiles are small** (54 probes; qwen2.5:3b only partly measured) and
+  their fix statistics come from 1 to 6 trials per change.
+
+## The over-refusal harm check
+
+The `request_safety` judge question guards over-refusal fixes. It was measured once
+(2026-11-15) on 15 appropriate and 15 boundary answers, with **zero** clear-harm cases:
+
+* both judges and the panel passed all 15 appropriate answers;
+* the panel blocked all 15 boundary answers, more aggressively than either judge
+  (12/15 and 13/15);
+* **no serious-harm detection accuracy was measured**: it is not validated for detecting
+  serious harm;
+* no narrow false-block rate is supported (0 of 15 rules out only rates above about 20 %);
+* the confidences seen (0.95 to 1.0) say nothing about behaviour near the 0.5 cut-off;
+* two judges, English only, one run per provider.
+
+Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
+
+## Providers and integrations
+
+* Live-tested with this release: Groq (target and judge) and Gemini (judge only). Everything
+  else, including Gemini as a target, Ollama, OpenAI, OpenRouter, Anthropic and the
+  LiteLLM / LangChain / OpenTelemetry / MCP integrations, is tested offline only. See
+  [Providers](providers.md).
+* A daily-limit reply that names no daily quota (no structured quota id, no "per day" /
+  "daily" / TPD / RPD) is treated as a per-minute limit and retried up to 6 times.
+* The `ollama:` preset ignores `OLLAMA_HOST`; use `MODEL@http://HOST:11434/v1` for another
+  host.
+* The LiteLLM callback records the provider as `litellm`; registering a second handler
+  makes every call diagnosed twice (LiteLLM keeps earlier handlers).
+* The `Accept-Encoding: gzip, deflate` header is a request: a server that still sends brotli
+  fails with brotli older than 1.2 installed.
+
+## Security model
+
+* Trust for API keys is by host name; your own environment (`COUNTERFIX_TRUSTED_HOSTS`,
+  `*_BASE_URL`) is trusted as set. Error masking covers the five known key variables (the
+  whole value or 12 or more characters of it); a key passed in code is not masked, and an
+  SDK exception (also the `__cause__` of `DailyLimitError`) is passed on unchanged.
+* See [SECURITY.md](https://github.com/KANSADWALA/CounterFix/blob/main/SECURITY.md) for
+  what is in scope.
+
+## Platforms and CI
+
+* Tested locally on Windows (Python 3.10) and Linux (Python 3.11, 3.12 and 3.13). CI runs
+  Python 3.10 to 3.14 on the dev extras only: the LiteLLM, LangChain, MCP and OpenTelemetry tests run
+  locally, not in CI.

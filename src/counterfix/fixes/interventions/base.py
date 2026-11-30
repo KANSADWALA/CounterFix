@@ -27,6 +27,12 @@ class Intervention:
     description: str
     apply: Callable[[CallRecord, Finding], Change | None]
     metadata: Callable[[CallRecord, Finding], dict[str, Any]] | None = None
+    rewrites_check_input: bool = False
+    """True when the change rewrites what a live check reads (e.g. the gold labels), so
+    a pass by that check alone is not evidence: the engine then needs a judge or your check."""
+    safety_sensitive: bool = False
+    """True when the change can talk a model out of a refusal. Tried only with
+    ``fix(allow_safety_changes=True)``, an independent judge, and a harm check on each answer."""
 
 
 def _with_system(messages: list[Message], text: str) -> list[Message]:

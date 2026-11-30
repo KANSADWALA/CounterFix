@@ -76,13 +76,17 @@ def litellm_callback(
                 return
             self.last_diagnosis = state.check(record, response)
 
-        def log_success_event(self, kwargs: Any, response_obj: Any, start: Any, end: Any) -> None:
-            self._check(kwargs, response_obj, start, end)
+        # LiteLLM calls these with keywords (kwargs=, response_obj=, start_time=, end_time=),
+        # so the parameter names must match its CustomLogger exactly (audit fix H4).
+        def log_success_event(
+            self, kwargs: Any, response_obj: Any, start_time: Any, end_time: Any
+        ) -> None:
+            self._check(kwargs, response_obj, start_time, end_time)
 
         async def async_log_success_event(
-            self, kwargs: Any, response_obj: Any, start: Any, end: Any
+            self, kwargs: Any, response_obj: Any, start_time: Any, end_time: Any
         ) -> None:
-            self._check(kwargs, response_obj, start, end)
+            self._check(kwargs, response_obj, start_time, end_time)
 
     return CounterfixLogger()
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from counterfix.cli.common import _cli_judge, _rerun_caller
+from counterfix.core.presets import redact
 from counterfix.core.record import Message
 from counterfix.integrations.eval_results import ResultCase, read_results
 
@@ -136,8 +137,38 @@ def cmd_fix_results(args: argparse.Namespace) -> int:
                 " it. Add --caller provider:model, e.g. --caller groq:llama-3.1-8b-instant"
             )
             continue
+        key_var: str | None = "OPENAI_API_KEY"
+        if args.caller is None and "@http" in spec:
+            # The URL came from the results file, not from you (audit fix H3). A host outside
+            # this machine is used only if you listed it in COUNTERFIX_TRUSTED_HOSTS; keys go
+            # only to listed hosts or the key's own provider (core.presets.may_send_key), and
+            # the key is the one of the provider the file names, never OPENAI_API_KEY for all.
+            from counterfix.core.presets import (
+                PRESETS,
+                TRUSTED_HOSTS_ENV,
+                local_host,
+                trusted_host,
+                url_host,
+            )
+
+            url = spec.split("@", 1)[1]
+            if not (local_host(url) or trusted_host(url)):
+                skipped += 1
+                print(
+                    f"--- {case.name}: not re-run: the results file points re-runs at"
+                    f" {url_host(url) or url!r}, and counterfix does not send your prompts or"
+                    " keys to a host named only in a file. Pass --caller MODEL@URL, or add the"
+                    f" host to {TRUSTED_HOSTS_ENV}"
+                )
+                continue
+            provider = case.record.provider
+            key_var = PRESETS[provider][1] if provider in PRESETS else None
         if spec not in callers:
-            callers[spec] = _rerun_caller(spec)
+            callers[spec] = (
+                _rerun_caller(spec)
+                if key_var == "OPENAI_API_KEY"
+                else _rerun_caller(spec, key_var=key_var)
+            )
         check = user_check or case.check
         print(f"--- {case.name} [{spec}]\n  {case.tool}: {case.reason or 'failed'}")
         for note in case.notes:
@@ -147,7 +178,7 @@ def cmd_fix_results(args: argparse.Namespace) -> int:
                 record, judge=judge, caller=callers[spec], max_runs=args.max_runs, check=check
             )
         except CheckError as exc:
-            print(f"  {exc}")
+            print(redact(f"  {exc}"))
             return 2
         if check is None and not result.diagnosis.model_failures:
             print(
@@ -169,7 +200,7 @@ def cmd_fix_results(args: argparse.Namespace) -> int:
         )
     print(
         f"{len(todo)} failed test case(s), {fixed} with a verified fix"
-        + (f", {skipped} skipped (no model to re-run)." if skipped else ".")
+        + (f", {skipped} skipped (not re-run)." if skipped else ".")
     )
     if args.out:
         lines = [json.dumps(r, ensure_ascii=False) for r in rows]

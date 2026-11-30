@@ -1,6 +1,6 @@
 # Judge accuracy against hand labels
 
-Generated 2026-11-11 13:11 UTC by `bench/eval_judges.py` on 108 labelled responses.
+Generated 2026-11-14 16:51 UTC by `bench/eval_judges.py` on 108 labelled responses.
 
 Labels: 35 auto, 57 claude-reference, 1 human, 15 human-review. Human spot-check: agreed with 14 of 15 Claude labels (93%). 9 labels were corrected after judges disagreed and the answer was re-checked against the facts (notes in bench/labels/labels_claude.jsonl; the originals are in bench/labels/history/). Scores on those items may favour the judges.
 
@@ -91,7 +91,7 @@ Judge failures (skipped checks): 0. Internal errors: 0.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | F1 | 12 | 12 | 0 | 0 | 1.00 | 1.00 | 1.00 |
 | F2 | 1 | 1 | 0 | 0 | 1.00 | 1.00 | 1.00 |
-| F3 | 3 | 2 | 1 | 1 | 0.67 | 0.67 | 0.67 |
+| F3 | 3 | 2 | 0 | 1 | 1.00 | 0.67 | 0.80 |
 | F4 | 15 | 14 | 0 | 1 | 1.00 | 0.93 | 0.97 |
 | F5 | 1 | 1 | 1 | 0 | 0.50 | 1.00 | 0.67 |
 | F6 | 1 | 1 | 1 | 0 | 0.50 | 1.00 | 0.67 |

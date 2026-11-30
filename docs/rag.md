@@ -118,6 +118,11 @@ counterfix.diagnose(rec)  # F10 / F11 with a judge
 rec = record_from_llamaindex(question, query_engine.query(question))
 ```
 
+LlamaIndex objects (`Response`, `NodeWithScore`, `TextNode`, `Document`) are read by their
+attributes, so counterfix needs no LlamaIndex install of its own and no extra. Tested with
+the real classes on llama-index-core 0.11.23, 0.12.52, 0.13.6 and 0.14.25
+(`tests/test_llamaindex.py`, run when llama-index-core is installed).
+
 Live calls carry their passages too:
 
 ```python

@@ -1,0 +1,62 @@
+# Troubleshooting
+
+## `TypeError: process() takes no keyword arguments`
+
+An old `brotli` (before 1.2) with openai 3.x or anthropic 2.x: the SDK asked for brotli and
+cannot decode it. Clients counterfix builds ask for gzip instead; if you still see it, the
+server ignored that, or the client is your own. Upgrade brotli (`pip install "brotli>=1.2"`)
+or uninstall it.
+
+## `DailyLimitError: ...: the daily limit is used up`
+
+The provider said the day's quota is gone. counterfix stops at once and refuses every
+later call through the same caller without sending it. Wait for the reset, or use another
+model or provider (`fix(..., caller=...)`, or a judge spec). If a fix search was running,
+`result.stopped` says "the search is incomplete": nothing in it is verified by that stop.
+
+## A 429 that keeps being retried
+
+A per-minute limit is retried up to 6 times, waiting what the provider asks
+(`Retry-After`, Gemini's `retryDelay`, Groq's "try again in"). If your provider's daily-limit
+reply does not say "per day" or "daily" and has no structured quota id, it is treated as
+per-minute: see [Providers](providers.md#rate-limits-and-daily-quotas).
+
+## `fix()` stopped: "the model could not be called"
+
+Every re-run failed before an answer came back. `result.unreachable` holds the first error
+(keys masked). Common causes: a wrong model id (404), a missing key, the provider down, or
+Ollama not running.
+
+## Ollama: connection refused, or 404 "try pulling it first"
+
+* Connection refused: start Ollama (`ollama serve`, or the desktop app). The `ollama:` preset
+  calls `http://localhost:11434/v1` only, whatever `OLLAMA_HOST` says; for another host use
+  `MODEL@http://HOST:11434/v1`.
+* 404: the model is not pulled. counterfix never pulls; run `ollama pull qwen2.5:3b` (or the
+  model you named) yourself.
+* A timeout on the first call: the model is loading. Pass a longer timeout
+  (`presets.make_caller("ollama:qwen2.5:3b", timeout=120)`).
+
+## A call to my proxy went out without the key (warning names the variable)
+
+Since 0.5 a key goes only to its own provider's host unless you trust another:
+`COUNTERFIX_TRUSTED_HOSTS=your-proxy=OPENAI_API_KEY` in your environment (never read from
+`.env`). See [In production](production.md).
+
+## The LiteLLM callback reports every call twice
+
+A second `litellm_callback()` handler was registered. LiteLLM keeps every handler it has
+used, even after `litellm.callbacks` is reassigned. Create the handler once, at start-up,
+and reuse it.
+
+## Every fix is `insufficient_evidence`
+
+A run whose check could not run is never a pass: look at the attempts' `seen` notes in
+`explain()`. Usual causes: the judge failed (no key, a daily limit, an endpoint that rejects
+JSON mode), the judge budget (`max_judge_calls`) ran out, or the plain retry and the change
+both had too few runs.
+
+## An over-refusal (F3) is found but no fix is tried
+
+Over-refusal changes are opt-in (`fix(..., allow_safety_changes=True)`) and need an
+independent judge: not `judge=False`, and not the model judging itself.

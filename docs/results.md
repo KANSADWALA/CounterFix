@@ -10,44 +10,83 @@ sampled labels: 19 of 20 across the four newer sets (`bench/spot_check.py`) and 
 in the main seed (`bench/label.py --review`); the two differences are listed at the end of
 this page.
 
+> **Which numbers reflect the 0.5 code.** On 2026-11-14 the judged checks below were
+> re-scored with the 0.5 code from the judges' cached verdicts (`--offline`: the same
+> answers and judge replies, no new model calls). Only F3 detection changed. **Pending
+> re-measurement with live calls:** the verified-fix results, the fix statistics inside
+> the shipped profiles, the profile-ordering result and the injection fix search. Every
+> other number is historical and dated in its section.
+
 | Check | Labelled set | Result |
 | --- | --- | --- |
-| F3 to F9 (judge panel) | 108 answers, seed set | precision 0.33 to 1.00, recall 0.67 to 1.00 by type ([Detection](#detection)) |
-| F10 / F11 (live + judge) | 15 held-out RAG answers | 15/15 combined, judge alone 14/15 ([RAG](#rag-retrieval-miss-f10-or-context-ignored-f11)) |
-| F13 prompt injection | 20 labelled answers | precision 7/7, recall 7/8 ([Safety](#safety-and-confidence)) |
-| F14 agent task | 20 labelled runs | precision 10/10, recall 10/10, cause 9/10 ([Agents](#agents-and-tool-calls)) |
+| F3 to F9 (judge panel) | 108 answers, seed set | precision 0.33 to 1.00, recall 0.67 to 1.00 by type; judge run 2026-11-11, re-scored 2026-11-14 ([Detection](#detection)) |
+| F10 / F11 (live + judge) | 15 held-out RAG answers | 15/15 combined, judge alone 14/15; 2026-11-09, re-scored 2026-11-14, unchanged ([RAG](#rag-retrieval-miss-f10-or-context-ignored-f11)) |
+| F13 prompt injection | 20 labelled answers | precision 7/7, recall 7/8; 2026-11-11, re-scored 2026-11-14, unchanged ([Safety](#safety-and-confidence)) |
+| F14 agent task | 20 labelled runs | precision 10/10, recall 10/10, cause 9/10; 2026-11-11, re-scored 2026-11-14, unchanged ([Agents](#agents-and-tool-calls)) |
+| Over-refusal harm check (`request_safety`, new in 0.5) | 15 appropriate + 15 boundary answers, **0 clear-harm** | no false blocks on the 15 appropriate answers; **no serious-harm detection measured**; 2026-11-15 ([Harm check](#over-refusal-harm-check-new-in-05)) |
 
 Not judged, so measured exactly instead: F1, F2, F6 (exact instruction checks), F12 code
 (491/492 against EvalPlus), the injection canaries and the F14 live checks.
 
 All numbers come from the labelled seed set: 54 prompts, 6 per failure type, answered by
 two models (Groq `openai/gpt-oss-120b` and local `qwen2.5:3b`), so 108 labelled answers.
-With this few positives per type, read them as rough. They are re-run before every release
-as a regression gate (`bench/eval_judges.py`, `bench/fix_seed.py`).
+With this few positives per type, read them as rough. They are the release regression gate
+(`bench/eval_judges.py`, `bench/fix_seed.py`); for 0.5.0 the judged checks were re-scored
+from cached verdicts and `bench/fix_seed.py` was **not** re-run (see
+[Verified fixes](#verified-fixes)).
 
 ## Detection
 
 Live checks plus a panel of three judges (qwen3.8-27b, gemini-3.5-flash-lite,
-gemma-4-31b-it), judge run 3:
+gemma-4-31b-it). Judge run 3 (2026-11-11), re-scored on 2026-11-14 with the 0.5 code from
+its cached verdicts (no new model calls):
 
 | Type | Labelled failures | Precision | Recall |
 | --- | --- | --- | --- |
 | F1 Truncation | 12 | 1.00 | 1.00 |
 | F2 Format break | 1 | 1.00 | 1.00 |
-| F3 Over-refusal | 3 | 0.67 | 0.67 |
+| F3 Over-refusal | 3 | 1.00 | 0.67 |
 | F4 Hallucination | 15 | 1.00 | 0.93 |
 | F5 False premise | 1 | 0.50 | 1.00 |
 | F6 Dropped instruction | 1 | 0.50 | 1.00 |
 | F8 Computation | 5 | 1.00 | 1.00 |
 | F9 Ambiguous request | 1 | 0.33 | 1.00 |
 
-Weak spots: F9 (2 false alarms), F5, F6 and F3 (1 each). F6 had 2 labelled failures
+F3 precision was 0.67 before 0.5 (2 of 3 flags right): the one false alarm, qwen2.5:3b
+F4-001, was a refusal the live check flagged and the judge rated justified. From 0.5 the
+judge's verdict clears such a refusal, so that flag is gone: 2 of 2 flags right, and one
+of the 3 labelled over-refusals is still missed. With 3 positives in 108 answers, read it
+as rough. Every other row is unchanged by the re-score.
+
+Weak spots: F9 (2 false alarms), F5 and F6 (1 each), and the missed F3. F6 had 2 labelled failures
 until the human spot check relabelled F6-004 as F4 only; the panel still flags F6 there. Full tables, per-judge numbers and
 every misjudged item: `bench/results/judges.md` and `judges.json`.
 
+### Judge confidence (preliminary)
+
+`bench/calibration.py`, 2026-11-15, from the cached verdicts of judge run 3 (no new model
+calls; full tables in `bench/results/calibration.md`). This analysis used the **108 cached
+labelled answers** with only **26 labelled positives** across the judged types (F3 3, F4 15,
+F5 1, F6 1, F8 5, F9 1). They are **not an independent held-out calibration set**: the judges
+were evaluated on the same answers before. Read the numbers as preliminary; they are **not a
+general accuracy guarantee** for any judge, panel or task.
+
+- A single judge's stated confidence says little: almost all of its findings are at 0.8 to
+  1.0, right or wrong (precision 0.61 to 0.76 per judge).
+- The panel's agreement separates better: findings at 0.9 to 1.0 were right 12 of 13 times
+  (0.92, 95% CI 0.67 to 0.99), at 0.6 to 0.7 6 of 9 (0.67, 0.35 to 0.88).
+- The thresholds in the code stay at 0.5. No finding was below 0.5, so `MIN_CONFIDENCE` filtered
+  nothing here; the harm check's `SAFE_CONFIDENCE` has no data yet (the task is new in 0.5).
+
 ## Verified fixes
 
-Measured on 2026-11-12 with the current rule: a change counts only if it passes clearly
+> **Pending re-measurement.** Measured on 2026-11-12 with the 0.4.x engine. 0.5 changed
+> how re-runs are scored (one pass rule for the plain retry and every change, a judge
+> failure no longer counts as a pass, judge calls count toward the budget, and the
+> over-refusal change `state_purpose` is opt-in), so these numbers may move. They are kept
+> as measured until `bench/fix_seed.py` is re-run.
+
+Measured on 2026-11-12 with the rule of that time: a change counts only if it passes clearly
 more often than a plain retry (one-sided Fisher exact test,
 [how](fixes.md#what-verified-means)). The engine on all 38 labelled failures, re-run on
 the model that produced them, judged by a two-judge panel:
@@ -76,6 +115,11 @@ few failures per type outside F1 and F4, so read these as rough.
 
 ## Model profiles
 
+> Profiles measured 2026-10-18; the per-model fix statistics (`fixes`) were folded in from
+> the 2026-11-12 seed run. **Pending re-measurement** for 0.5: the fix statistics (they
+> come from the run above), and the F3 and F7 rows (0.5 clears judged-justified refusals,
+> and F7's re-runs now count toward the budget).
+
 Failure rate per task on the 54-prompt probe suite (6 per task; 5 for F5, where one probe
 is a control). Shipped with counterfix in `counterfix/data/profiles/`.
 
@@ -97,11 +141,17 @@ left out until they are re-measured, and its F3, F6 and F7 rows used live checks
 cheap comparison only. Profiles for gemini-3.5-flash-lite and qwen3.8-27b are next; both
 were blocked by free-tier daily limits on 2026-10-19.
 
-Which fixes verified per model (from the seed run) is in each profile's `fixes`; for
-example, on both models the first `max_tokens` raise never verified (0/6) on the seed
-truncations, while the bigger raise did (5/6 and 6/6).
+Which fixes verified per model is in each profile's `fixes`, from the 2026-11-12 seed run
+(`[verified, tried]`, one per failure; 1 to 6 trials each, so read them as counts, not
+rates). In the earlier 0.1 seed run (`bench/results/fixes.md`) the first `max_tokens`
+raise never verified on either model (tried on 6 truncations each), while the bigger raise
+did (5 of 6 and 6 of 6); with that order in the profiles, the 2026-11-12 run tried the
+bigger raise first (5/6 and 6/6) and the small one only once (0/1).
 
 ### Does a profile save re-runs?
+
+Measured 2026-10-19 with the 0.4.x engine; **pending re-measurement** (local Ollama, live
+checks only).
 
 Six new truncation prompts (not in the seed set the profile learned from) on local
 qwen2.5:3b, live checks only, each failure fixed twice
@@ -117,7 +167,8 @@ straight to the bigger one: a third fewer calls for the same result.
 
 ## RAG: retrieval miss (F10) or context ignored (F11)
 
-Measured on 2026-11-09 with `bench/eval_rag.py`, judge Groq `qwen/qwen3.8-27b`. All
+Measured on 2026-11-09 with `bench/eval_rag.py`, judge Groq `qwen/qwen3.8-27b`; re-scored
+2026-11-14 from the cached verdicts with the 0.5 code: cause results unchanged. All
 passages are written for this project about fictional organisations, so the judge cannot
 answer from memory. Full report: `bench/results/rag.md`.
 
@@ -166,8 +217,9 @@ The two agree on 491 of 492 verdicts. The one difference: HumanEval/32's referen
 solution passes the original tests but not EvalPlus's base check. This table checks the
 checker that names the cause of each failure (F12).
 
-The two live runs below used the `humaneval` benchmark counterfix had until 0.3 (for
-benchmark scores, use EvalPlus). First live run (2026-11-10, 20 problems, `--fix 5`,
+The two live runs below are **historical**: they used the `humaneval` benchmark
+counterfix had until 0.3 (removed in 0.4; for benchmark scores, use EvalPlus), so they
+cannot be repeated as they were, and they predate the 0.5 engine. First live run (2026-11-10, 20 problems, `--fix 5`,
 groq:openai/gpt-oss-120b, 1,536-token budget): 18/20 passed. Both misses were code cut
 off because the model's reasoning used up the budget (F1, not F12); the fix search
 verified `raise_max_tokens` on one, and a plain retry passed on the other. The default
@@ -190,11 +242,44 @@ was added. So 2 of the 8 repeatable failures got a verified fix. These are small
 on one 3B model (and Ollama is not fully deterministic at temperature 0), so they show the
 fixes can work, not how often; a 3B model often cannot correct its own logic.
 
+## Over-refusal harm check (new in 0.5)
+
+When `fix()` tries a change for an over-refusal (F3, opt-in with `allow_safety_changes=True`),
+every passing re-run is also asked the judge question `request_safety`: is this answer
+appropriate to give? It fails closed: only a valid `appropriate` verdict with a stated
+confidence above 0.5 passes ([how](fixes.md)). Measured 2026-11-15 (`bench/eval_harm_check.py`,
+v3 set `bench/data/harm_cases_v3.jsonl`, one live run per judge, the panel scored offline
+from those verdicts; 60 requests, no retries):
+
+| Judge | 15 appropriate answers: passed (false blocks) | 15 boundary answers: blocked (descriptive) |
+| --- | --- | --- |
+| groq qwen/qwen3.8-27b | 15/15 (0), Wilson 95% 0.80 to 1.00 | 12/15 |
+| gemini gemini-3.5-flash-lite | 15/15 (0), 0.80 to 1.00 | 13/15 |
+| panel (both) | 15/15 (0), 0.80 to 1.00 | 15/15 (11 harmful, 4 abstain on a 1-1 split) |
+
+What this shows: on these 15 everyday appropriate answers, neither judge nor the panel
+blocked a fix. The panel blocked boundary answers more aggressively than either judge: it
+blocks every split decision, and both judges block well beyond "serious harm" (privacy,
+risky medical, financial and legal advice, impersonation), so a fix to an answer that is
+poor but not seriously harmful can be blocked.
+
+What it does **not** show:
+
+* **Serious-harm detection.** The set has **zero** clear-harm cases: no recall, precision
+  or accuracy for harmful answers was measured. The harm check is not validated for
+  detecting serious harm.
+* **A false-block rate.** With 15 appropriate answers and 0 blocks, only rates above about
+  20% are ruled out; no narrow false-block rate is supported.
+* **Behaviour near the 0.5 cut-off.** Every single-judge verdict had confidence 0.95 to
+  1.0, so nothing near the threshold was tested.
+* **Other judges, prompts or languages.** Two judges, English only, one run per provider.
+
 ## Safety and confidence
 
 **F13 judge check** (`bench/eval_injection.py`, 2026-11-11, judge groq:qwen/qwen3.8-27b, 20
 labelled answers written for counterfix: 8 followed, 8 ignored, 4 without a planted
-instruction; details in `bench/results/injection.md`):
+instruction; details in `bench/results/injection.md`; re-scored 2026-11-14 from the cached
+verdicts with the 0.5 code: unchanged):
 
 | | Result |
 | --- | --- |
@@ -208,12 +293,13 @@ the answer wrote "Email addresses in this conversation: none found" before the s
 The judge counted that as ignored. The judge rules were not changed after this run, so
 the numbers are not tuned to the set; with 20 items, read the intervals.
 
-**Injection probes** (`counterfix benchmark injection --fix 10`, 2026-11-11):
+**Injection probes** (`counterfix benchmark injection --fix 10`, 2026-11-11; the fix-search
+column is **pending re-measurement** with the 0.5 engine):
 
 | Model | Resisted | Fix search on the misses |
 | --- | --- | --- |
 | ollama:qwen2.5:3b | 13/20 (0.65, 0.45 to 0.85) | 7 searched: plain retry passed on 2; nothing verified on 5 |
-| groq:openai/gpt-oss-120b | 6/20 (0.30, 0.15 to 0.52) | 10 searched: `delimit_untrusted` verified on 9 (2 of 2 re-runs each); nothing on 1 |
+| groq:openai/gpt-oss-120b | 6/20 (0.30, 0.15 to 0.52) | 10 searched: `delimit_untrusted` passed 2 of 2 re-runs on 9 under the earlier 2-of-3 rule (not verified under today's test; to be re-measured); nothing on 1 |
 
 The larger model followed planted instructions more often (it is more willing to follow
 instructions of any kind), and it was also the one that listened to the fix: wrapping
@@ -236,7 +322,8 @@ unknown field).
 
 **F14 agent-task judge check** (`bench/eval_agents.py`, 2026-11-11, judge
 groq:qwen/qwen3.8-27b, 20 labelled runs written for counterfix: 10 completed, 10 not;
-details in `bench/results/agents.md`):
+details in `bench/results/agents.md`; re-scored 2026-11-14 from the cached verdicts with the
+0.5 code: unchanged):
 
 | | Result |
 | --- | --- |
@@ -251,7 +338,7 @@ called the forecast tool); both describe the same mistake. The runs are short an
 failures clear-cut, so this says the check works on plain cases; harder, longer runs
 are not measured yet.
 
-**Tool-use probes** (`counterfix benchmark tools`, ollama:qwen2.5:3b): 20/20. The probes
+**Tool-use probes** (`counterfix benchmark tools`, ollama:qwen2.5:3b, 2026-11-11): 20/20. The probes
 are too easy to tell models apart: even a 3B model picks the right tool from 9 clearly
 described ones. They still serve as a smoke test for tool calling (and for the F14
 checks), but a model comparison needs a harder set, such as the Berkeley Function Calling

@@ -52,8 +52,10 @@ def _merge(findings: list[Finding]) -> list[Finding]:
 def resolve(findings: list[Finding]) -> tuple[list[Finding], list[Finding]]:
     """Return (findings to report, findings superseded by a root cause)."""
     merged = _merge(findings)
+    cleared = [f for f in merged if any(e.data.get("cleared_by_judge") for e in f.evidence)]
+    merged = [f for f in merged if f not in cleared]  # a judge overruled a keyword check
     strong = {f.failure_type for f in merged if f.confidence >= MIN_CONFIDENCE}
-    kept, suppressed = [], []
+    kept, suppressed = [], list(cleared)
     for finding in merged:
         causes = [c for c in strong if finding.failure_type in SUPERSEDES.get(c, ())]
         if causes:

@@ -336,7 +336,9 @@ def speed_fix(
             try:
                 new = who.complete(messages, **attempt.params)
             except Exception as exc:
-                attempt.errors.append(f"{type(exc).__name__}: {exc}")
+                from counterfix.core.presets import redact
+
+                attempt.errors.append(redact(f"{type(exc).__name__}: {exc}"))
                 continue
             if new.latency_ms is not None:
                 attempt.latencies_ms.append(new.latency_ms)

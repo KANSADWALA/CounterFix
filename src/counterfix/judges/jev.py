@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from counterfix.core.presets import redact
 from counterfix.judges.base import JudgeTask, Verdict
 
 QUESTION = "verdict"
@@ -55,7 +56,7 @@ class JevJudge:
                 label="error",
                 confidence=0,
                 judge=self.name,
-                reason=f"{type(exc).__name__}: {exc}"[:300],
+                reason=redact(f"{type(exc).__name__}: {exc}")[:300],
             )
         if label not in task.labels:
             return Verdict(

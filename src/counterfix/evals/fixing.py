@@ -75,42 +75,64 @@ def fix_item(
     ``must_clear`` (a flagged item, whose metrics already pass) those failure types must
     also be gone. ``on_run(calls, change)`` is called before each re-run (for progress).
     """
+    from counterfix.core.budget import Budget, BudgetExceeded, CountedCaller
     from counterfix.detect import default_detectors
     from counterfix.fixes.engine import INTERVENTIONS
     from counterfix.fixes.verify import beatable, level, p_value, settled
 
+    budget = Budget(max_runs)  # counts the calls really sent (H5)
+    caller = CountedCaller(caller, budget)
     result = ItemFix()
     checks = default_detectors()
     before = {f.failure_type for f in diagnosis.model_failures}
     causes = {f.failure_type for f in diagnosis.model_failures}
-    at = level(alpha, sum(1 for i in INTERVENTIONS if i.failure_type in causes))
+    # Changes that can talk a model out of a refusal need fix(allow_safety_changes=True) and
+    # an independent judge with a harm check; this search has neither (audit fix C3).
+    usable = [i for i in INTERVENTIONS if not i.safety_sensitive]
+    at = level(alpha, sum(1 for i in usable if i.failure_type in causes))
+    from counterfix.evals.metrics.retrieval import _Retrieval
+
+    # Retrieval metrics read the passages a gold-passage change rewrites (C2): such a change
+    # is scored only by the answer metrics, and only when one of them actually passed.
+    answer_metrics = [i for i, m in enumerate(metrics) if not isinstance(m, _Retrieval)]
     base = [0, 0]
 
     def trial(
-        attempt: FixTry, messages: list[Message], params: dict[str, Any], is_retry: bool = False
+        attempt: FixTry,
+        messages: list[Message],
+        params: dict[str, Any],
+        is_retry: bool = False,
+        needs_answer: bool = False,
     ) -> FixTry:
         for _ in range(runs):
-            if result.calls >= max_runs:
+            if budget.model_left <= 0:
                 break
-            result.calls += 1
             attempt.runs += 1
             if on_run is not None:
-                on_run(result.calls, attempt.name)
+                on_run(budget.model + 1, attempt.name)
             try:
                 new = caller.complete(messages, **params)
+            except BudgetExceeded:
+                attempt.runs -= 1
+                break
             except DailyLimitError:
                 raise
             except Exception as exc:
                 attempt.why_not.append(f"call failed ({type(exc).__name__})")
                 attempt.errors += 1
                 continue  # an unreadable run is not evidence either way
+            finally:
+                result.calls = budget.model  # the calls really sent
             new.metadata = {**record.metadata, **new.metadata, **attempt.metadata}
             left = {f.failure_type for f in run_detectors(new, checks, Config()).model_failures}
             still = (must_clear or set()) & left
             results = score(new, reference, metrics)
-            if _passed(new, results) and left <= before and not still:
+            answered = not needs_answer or any(results[i].passed is True for i in answer_metrics)
+            if _passed(new, results) and left <= before and not still and answered:
                 attempt.passed += 1
             else:
+                if not answered:
+                    attempt.why_not.append("no answer metric passed on this run")
                 attempt.why_not += [_metric_miss(r) for r in results if r.passed is False]
                 attempt.why_not += [f"still {t.value}" for t in sorted(still, key=str)]
                 attempt.why_not += [f"new {t.value}" for t in sorted(left - before, key=str)]
@@ -147,14 +169,22 @@ def fix_item(
     if not failures:
         result.note = "no cause found, so no targeted change to try"
         return result
+    held_back = sorted(
+        {i.name for f in failures for i in INTERVENTIONS if i.failure_type is f.failure_type}
+        - {i.name for i in usable}
+    )
+    skipped_unanswerable: set[str] = set()
     for finding in failures:
-        for iv in INTERVENTIONS:
+        for iv in usable:
             if iv.failure_type is not finding.failure_type:
+                continue
+            if iv.rewrites_check_input and not answer_metrics:
+                skipped_unanswerable.add(iv.name)
                 continue
             change = iv.apply(record, finding)
             if change is None:
                 continue
-            if result.calls >= max_runs:
+            if budget.model_left <= 0:
                 result.note = f"stopped at the budget of {max_runs} re-runs"
                 return result
             messages, params = change
@@ -165,12 +195,28 @@ def fix_item(
                 messages=None if messages == record.messages else messages,
                 metadata=iv.metadata(record, finding) if iv.metadata else {},
             )
-            result.tried.append(trial(attempt, messages, params))
+            result.tried.append(
+                trial(attempt, messages, params, needs_answer=iv.rewrites_check_input)
+            )
+            if iv.rewrites_check_input:  # scored only by the item's answer metrics (C2)
+                attempt.metadata["evidence"] = "reference_answer_check"
+                attempt.metadata["evidence_metrics"] = [metrics[i].name for i in answer_metrics]
             if attempt.verified:
                 result.fix = attempt
                 result.note = "stopped at the first verified fix"
                 return result
     result.note = result.note or "no change beat the plain retry clearly enough"
+    if held_back:
+        result.note += (
+            f"; {', '.join(held_back)} not tried: it can talk the model out of a refusal"
+            " (use counterfix.fix(..., allow_safety_changes=True) with a judge)"
+        )
+    if skipped_unanswerable:
+        result.note += (
+            f"; {', '.join(sorted(skipped_unanswerable))} not tried: it rewrites the passages"
+            " the retrieval metrics read; add an answer metric (e.g. contains, exact_match)"
+            " with a reference answer to verify it"
+        )
     return result
 
 

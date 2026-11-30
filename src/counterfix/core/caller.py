@@ -3,10 +3,11 @@ re-runs. A caller turns (messages, params) into a CallRecord."""
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any, Protocol, runtime_checkable
 
 from counterfix.core.convert import record_from_anthropic, record_from_openai
@@ -128,6 +129,68 @@ class DailyLimitError(RuntimeError):
 _DAILY = re.compile(r"per[ _]?day|\((?:TPD|RPD)\)|daily", re.IGNORECASE)
 
 
+def _error_body(exc: Exception) -> Any:
+    """The provider's parsed error body, or None. Gemini's OpenAI-compatible endpoint answers
+    errors as a JSON list (``[{"error": {...}}]``), and openai 3.x then leaves the provider's
+    message out of ``str(exc)``: it is only here."""
+    return getattr(exc, "body", None)
+
+
+def _walk(node: Any, depth: int = 0) -> Iterator[dict[str, Any]]:
+    """Every dict inside a parsed JSON body (bounded: error bodies are small)."""
+    if depth > 8:
+        return
+    if isinstance(node, dict):
+        yield node
+        for value in node.values():
+            yield from _walk(value, depth + 1)
+    elif isinstance(node, list):
+        for value in node[:50]:
+            yield from _walk(value, depth + 1)
+
+
+def _quota_ids(body: Any) -> list[str]:
+    """Google's structured quota details: QuotaFailure ``violations[].quotaId``, e.g.
+    ``GenerateRequestsPerDayPerProjectPerModel-FreeTier`` or ``...PerMinute...``."""
+    ids = []
+    for node in _walk(body):
+        for violation in node.get("violations") or []:
+            if isinstance(violation, dict) and isinstance(violation.get("quotaId"), str):
+                ids.append(violation["quotaId"])
+    return ids
+
+
+def _provider_message(exc: Exception) -> str:
+    """The provider's own error message: the body's first "message", else ``str(exc)``."""
+    for node in _walk(_error_body(exc)):
+        if isinstance(node.get("message"), str):
+            return str(node["message"])
+    return str(exc)
+
+
+def is_daily_limit(exc: Exception) -> bool:
+    """Whether a rate-limit error means the DAILY quota is used up (waiting minutes will not
+    help), rather than a per-minute limit. Structured quota ids decide when the provider sends
+    them (Gemini); otherwise the error text and body are searched (Groq: "(TPD)", "per day")."""
+    ids = _quota_ids(_error_body(exc))
+    if ids:
+        return any(_DAILY.search(quota) for quota in ids)
+    body = _error_body(exc)
+    try:
+        text = body if isinstance(body, str) else json.dumps(body, default=str)
+    except (TypeError, ValueError):
+        text = repr(body)
+    return bool(_DAILY.search(f"{exc} {text[:20000]}"))
+
+
+def _rate_limited(exc: Exception) -> bool:
+    return (
+        type(exc).__name__ == "RateLimitError"
+        or getattr(exc, "status_code", None) == 429
+        or "429" in str(exc)
+    )
+
+
 class RateLimitedCaller:
     """Wraps a caller to stay under a requests-per-minute limit, and waits and retries
     when the provider answers 429 (rate limited). Thread-safe, so a panel can share it."""
@@ -139,6 +202,7 @@ class RateLimitedCaller:
         self.server_retries = 2  # retries for a passing server error (500, 502, 503)
         self._lock = threading.Lock()
         self._next = 0.0
+        self._daily: str | None = None  # set once the daily quota is used up: no more sends
 
     @property
     def name(self) -> str:
@@ -153,17 +217,23 @@ class RateLimitedCaller:
             time.sleep(start - now)
 
     def complete(self, messages: Sequence[Message | dict[str, Any]], **params: Any) -> CallRecord:
+        if self._daily is not None:  # the quota will not come back today: send nothing
+            raise DailyLimitError(self._daily)
         for attempt in range(self.retries + 1):
             self._wait_turn()
             try:
                 return self.caller.complete(messages, **params)
             except Exception as exc:
-                limited = type(exc).__name__ == "RateLimitError" or "429" in str(exc)
-                if limited and _DAILY.search(str(exc)):
-                    raise DailyLimitError(
+                limited = _rate_limited(exc)
+                if limited and is_daily_limit(exc):
+                    from counterfix.core.presets import redact  # lazy: presets imports us
+
+                    said = redact(_provider_message(exc))[:200]  # mask before cutting
+                    self._daily = (
                         f"{self.name}: the daily limit is used up. Try another model or "
-                        f"provider, or wait for the reset. Provider said: {str(exc)[:200]}"
-                    ) from exc
+                        f"provider, or wait for the reset. Provider said: {said}"
+                    )
+                    raise DailyLimitError(self._daily) from exc
                 flaky = _server_error(exc) and attempt < self.server_retries
                 if not (limited or flaky) or attempt == self.retries:
                     raise
@@ -191,9 +261,13 @@ def _server_error(exc: Exception) -> bool:
 _TRY_AGAIN = re.compile(r"try again in (?:(\d+)m)?([\d.]+)(ms|s)", re.IGNORECASE)
 
 
+_DELAY = re.compile(r"^\s*([\d.]+)\s*s\s*$")
+
+
 def retry_after(exc: Exception) -> float | None:
-    """Seconds the provider asked us to wait: the Retry-After header, or Groq's
-    'Please try again in 7.5s' / '1m3.2s' message. None if not given."""
+    """Seconds the provider asked us to wait: the Retry-After header, Google's RetryInfo
+    ``retryDelay`` ("58s") in the error body, or Groq's 'Please try again in 7.5s' / '1m3.2s'
+    message. None if not given."""
     response = getattr(exc, "response", None)
     headers = getattr(response, "headers", None)
     if headers is not None:
@@ -203,6 +277,14 @@ def retry_after(exc: Exception) -> float | None:
                 return float(value)
         except (TypeError, ValueError):
             pass
+    for node in _walk(_error_body(exc)):
+        delay = node.get("retryDelay")
+        found = _DELAY.match(delay) if isinstance(delay, str) else None
+        if found:
+            try:
+                return float(found.group(1))
+            except ValueError:
+                pass
     match = _TRY_AGAIN.search(str(exc))
     if match:
         minutes = float(match.group(1) or 0)

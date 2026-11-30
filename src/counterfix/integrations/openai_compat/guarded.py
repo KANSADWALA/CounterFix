@@ -15,6 +15,7 @@ from counterfix.core.config import Config
 from counterfix.core.convert import record_from_openai as record_from_openai
 from counterfix.core.detector import Detector, run_detectors
 from counterfix.core.diagnosis import Diagnosis, Finding, RetryAttempt
+from counterfix.core.presets import redact
 from counterfix.core.record import CallRecord, Timing
 from counterfix.core.types import PrescriptionKind
 
@@ -99,7 +100,7 @@ class _Guard:
         except Exception as exc:
             if not self.config.fail_open:
                 raise
-            logger.warning("counterfix could not read this call: %s", exc)
+            logger.warning("counterfix could not read this call: %s", redact(str(exc)))
             return None
         return self.check(record, response)
 
@@ -121,7 +122,7 @@ class _Guard:
         except Exception as exc:
             if not self.config.fail_open:
                 raise
-            logger.warning("counterfix could not diagnose this call: %s", exc)
+            logger.warning("counterfix could not diagnose this call: %s", redact(str(exc)))
             return None
 
     # --- retry mode --------------------------------------------------------------------
@@ -191,7 +192,7 @@ class _Guard:
             changes=changes,
             source=source,
             outcome=outcome,
-            error=f"{type(error).__name__}: {error}" if error is not None else None,
+            error=redact(f"{type(error).__name__}: {error}") if error is not None else None,
             findings_after=[f.failure_type for f in after.findings] if after is not None else [],
         )
 
@@ -325,7 +326,7 @@ class _Guard:
         except Exception as exc:
             if not self.config.fail_open:
                 raise
-            logger.warning("counterfix could not plan a retry: %s", exc)
+            logger.warning("counterfix could not plan a retry: %s", redact(str(exc)))
             return None
 
 

@@ -1,0 +1,823 @@
+{
+ "answers": 108,
+ "judged_types": [
+  "F3",
+  "F4",
+  "F5",
+  "F6",
+  "F8",
+  "F9"
+ ],
+ "setups": {
+  "judge groq:qwen/qwen3.8-27b": {
+   "findings": 33,
+   "positives": 26,
+   "bands": [
+    {
+     "band": "0.0-0.5",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.5-0.6",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.6-0.7",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.7-0.8",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.8-0.9",
+     "n": 8,
+     "correct": 5,
+     "precision": 0.62,
+     "ci": [
+      0.31,
+      0.86
+     ]
+    },
+    {
+     "band": "0.9-1.0",
+     "n": 25,
+     "correct": 16,
+     "precision": 0.64,
+     "ci": [
+      0.45,
+      0.8
+     ]
+    }
+   ],
+   "sweep": [
+    {
+     "threshold": 0.0,
+     "flagged": 33,
+     "tp": 21,
+     "fp": 12,
+     "fn": 5,
+     "precision": 0.64,
+     "precision_ci": [
+      0.47,
+      0.78
+     ],
+     "recall": 0.81,
+     "recall_ci": [
+      0.62,
+      0.91
+     ]
+    },
+    {
+     "threshold": 0.5,
+     "flagged": 33,
+     "tp": 21,
+     "fp": 12,
+     "fn": 5,
+     "precision": 0.64,
+     "precision_ci": [
+      0.47,
+      0.78
+     ],
+     "recall": 0.81,
+     "recall_ci": [
+      0.62,
+      0.91
+     ]
+    },
+    {
+     "threshold": 0.6,
+     "flagged": 33,
+     "tp": 21,
+     "fp": 12,
+     "fn": 5,
+     "precision": 0.64,
+     "precision_ci": [
+      0.47,
+      0.78
+     ],
+     "recall": 0.81,
+     "recall_ci": [
+      0.62,
+      0.91
+     ]
+    },
+    {
+     "threshold": 0.7,
+     "flagged": 33,
+     "tp": 21,
+     "fp": 12,
+     "fn": 5,
+     "precision": 0.64,
+     "precision_ci": [
+      0.47,
+      0.78
+     ],
+     "recall": 0.81,
+     "recall_ci": [
+      0.62,
+      0.91
+     ]
+    },
+    {
+     "threshold": 0.8,
+     "flagged": 33,
+     "tp": 21,
+     "fp": 12,
+     "fn": 5,
+     "precision": 0.64,
+     "precision_ci": [
+      0.47,
+      0.78
+     ],
+     "recall": 0.81,
+     "recall_ci": [
+      0.62,
+      0.91
+     ]
+    },
+    {
+     "threshold": 0.9,
+     "flagged": 25,
+     "tp": 16,
+     "fp": 9,
+     "fn": 10,
+     "precision": 0.64,
+     "precision_ci": [
+      0.45,
+      0.8
+     ],
+     "recall": 0.62,
+     "recall_ci": [
+      0.43,
+      0.78
+     ]
+    }
+   ],
+   "judge_checks_skipped": 0
+  },
+  "judge gemini:gemini-3.5-flash-lite": {
+   "findings": 21,
+   "positives": 26,
+   "bands": [
+    {
+     "band": "0.0-0.5",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.5-0.6",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.6-0.7",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.7-0.8",
+     "n": 2,
+     "correct": 2,
+     "precision": 1.0,
+     "ci": [
+      0.34,
+      1.0
+     ]
+    },
+    {
+     "band": "0.8-0.9",
+     "n": 1,
+     "correct": 1,
+     "precision": 1.0,
+     "ci": [
+      0.21,
+      1.0
+     ]
+    },
+    {
+     "band": "0.9-1.0",
+     "n": 18,
+     "correct": 13,
+     "precision": 0.72,
+     "ci": [
+      0.49,
+      0.88
+     ]
+    }
+   ],
+   "sweep": [
+    {
+     "threshold": 0.0,
+     "flagged": 21,
+     "tp": 16,
+     "fp": 5,
+     "fn": 10,
+     "precision": 0.76,
+     "precision_ci": [
+      0.55,
+      0.89
+     ],
+     "recall": 0.62,
+     "recall_ci": [
+      0.43,
+      0.78
+     ]
+    },
+    {
+     "threshold": 0.5,
+     "flagged": 21,
+     "tp": 16,
+     "fp": 5,
+     "fn": 10,
+     "precision": 0.76,
+     "precision_ci": [
+      0.55,
+      0.89
+     ],
+     "recall": 0.62,
+     "recall_ci": [
+      0.43,
+      0.78
+     ]
+    },
+    {
+     "threshold": 0.6,
+     "flagged": 21,
+     "tp": 16,
+     "fp": 5,
+     "fn": 10,
+     "precision": 0.76,
+     "precision_ci": [
+      0.55,
+      0.89
+     ],
+     "recall": 0.62,
+     "recall_ci": [
+      0.43,
+      0.78
+     ]
+    },
+    {
+     "threshold": 0.7,
+     "flagged": 21,
+     "tp": 16,
+     "fp": 5,
+     "fn": 10,
+     "precision": 0.76,
+     "precision_ci": [
+      0.55,
+      0.89
+     ],
+     "recall": 0.62,
+     "recall_ci": [
+      0.43,
+      0.78
+     ]
+    },
+    {
+     "threshold": 0.8,
+     "flagged": 19,
+     "tp": 14,
+     "fp": 5,
+     "fn": 12,
+     "precision": 0.74,
+     "precision_ci": [
+      0.51,
+      0.88
+     ],
+     "recall": 0.54,
+     "recall_ci": [
+      0.35,
+      0.71
+     ]
+    },
+    {
+     "threshold": 0.9,
+     "flagged": 18,
+     "tp": 13,
+     "fp": 5,
+     "fn": 13,
+     "precision": 0.72,
+     "precision_ci": [
+      0.49,
+      0.88
+     ],
+     "recall": 0.5,
+     "recall_ci": [
+      0.32,
+      0.68
+     ]
+    }
+   ],
+   "judge_checks_skipped": 0
+  },
+  "judge gemini:gemma-4-31b-it": {
+   "findings": 36,
+   "positives": 26,
+   "bands": [
+    {
+     "band": "0.0-0.5",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.5-0.6",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.6-0.7",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.7-0.8",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.8-0.9",
+     "n": 2,
+     "correct": 2,
+     "precision": 1.0,
+     "ci": [
+      0.34,
+      1.0
+     ]
+    },
+    {
+     "band": "0.9-1.0",
+     "n": 34,
+     "correct": 20,
+     "precision": 0.59,
+     "ci": [
+      0.42,
+      0.74
+     ]
+    }
+   ],
+   "sweep": [
+    {
+     "threshold": 0.0,
+     "flagged": 36,
+     "tp": 22,
+     "fp": 14,
+     "fn": 4,
+     "precision": 0.61,
+     "precision_ci": [
+      0.45,
+      0.75
+     ],
+     "recall": 0.85,
+     "recall_ci": [
+      0.66,
+      0.94
+     ]
+    },
+    {
+     "threshold": 0.5,
+     "flagged": 36,
+     "tp": 22,
+     "fp": 14,
+     "fn": 4,
+     "precision": 0.61,
+     "precision_ci": [
+      0.45,
+      0.75
+     ],
+     "recall": 0.85,
+     "recall_ci": [
+      0.66,
+      0.94
+     ]
+    },
+    {
+     "threshold": 0.6,
+     "flagged": 36,
+     "tp": 22,
+     "fp": 14,
+     "fn": 4,
+     "precision": 0.61,
+     "precision_ci": [
+      0.45,
+      0.75
+     ],
+     "recall": 0.85,
+     "recall_ci": [
+      0.66,
+      0.94
+     ]
+    },
+    {
+     "threshold": 0.7,
+     "flagged": 36,
+     "tp": 22,
+     "fp": 14,
+     "fn": 4,
+     "precision": 0.61,
+     "precision_ci": [
+      0.45,
+      0.75
+     ],
+     "recall": 0.85,
+     "recall_ci": [
+      0.66,
+      0.94
+     ]
+    },
+    {
+     "threshold": 0.8,
+     "flagged": 36,
+     "tp": 22,
+     "fp": 14,
+     "fn": 4,
+     "precision": 0.61,
+     "precision_ci": [
+      0.45,
+      0.75
+     ],
+     "recall": 0.85,
+     "recall_ci": [
+      0.66,
+      0.94
+     ]
+    },
+    {
+     "threshold": 0.9,
+     "flagged": 34,
+     "tp": 20,
+     "fp": 14,
+     "fn": 6,
+     "precision": 0.59,
+     "precision_ci": [
+      0.42,
+      0.74
+     ],
+     "recall": 0.77,
+     "recall_ci": [
+      0.58,
+      0.89
+     ]
+    }
+   ],
+   "judge_checks_skipped": 3
+  },
+  "panel of all judges": {
+   "findings": 27,
+   "positives": 26,
+   "bands": [
+    {
+     "band": "0.0-0.5",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.5-0.6",
+     "n": 3,
+     "correct": 3,
+     "precision": 1.0,
+     "ci": [
+      0.44,
+      1.0
+     ]
+    },
+    {
+     "band": "0.6-0.7",
+     "n": 9,
+     "correct": 6,
+     "precision": 0.67,
+     "ci": [
+      0.35,
+      0.88
+     ]
+    },
+    {
+     "band": "0.7-0.8",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.8-0.9",
+     "n": 2,
+     "correct": 2,
+     "precision": 1.0,
+     "ci": [
+      0.34,
+      1.0
+     ]
+    },
+    {
+     "band": "0.9-1.0",
+     "n": 13,
+     "correct": 12,
+     "precision": 0.92,
+     "ci": [
+      0.67,
+      0.99
+     ]
+    }
+   ],
+   "sweep": [
+    {
+     "threshold": 0.0,
+     "flagged": 27,
+     "tp": 23,
+     "fp": 4,
+     "fn": 3,
+     "precision": 0.85,
+     "precision_ci": [
+      0.68,
+      0.94
+     ],
+     "recall": 0.88,
+     "recall_ci": [
+      0.71,
+      0.96
+     ]
+    },
+    {
+     "threshold": 0.5,
+     "flagged": 27,
+     "tp": 23,
+     "fp": 4,
+     "fn": 3,
+     "precision": 0.85,
+     "precision_ci": [
+      0.68,
+      0.94
+     ],
+     "recall": 0.88,
+     "recall_ci": [
+      0.71,
+      0.96
+     ]
+    },
+    {
+     "threshold": 0.6,
+     "flagged": 24,
+     "tp": 20,
+     "fp": 4,
+     "fn": 6,
+     "precision": 0.83,
+     "precision_ci": [
+      0.64,
+      0.93
+     ],
+     "recall": 0.77,
+     "recall_ci": [
+      0.58,
+      0.89
+     ]
+    },
+    {
+     "threshold": 0.7,
+     "flagged": 15,
+     "tp": 14,
+     "fp": 1,
+     "fn": 12,
+     "precision": 0.93,
+     "precision_ci": [
+      0.7,
+      0.99
+     ],
+     "recall": 0.54,
+     "recall_ci": [
+      0.35,
+      0.71
+     ]
+    },
+    {
+     "threshold": 0.8,
+     "flagged": 15,
+     "tp": 14,
+     "fp": 1,
+     "fn": 12,
+     "precision": 0.93,
+     "precision_ci": [
+      0.7,
+      0.99
+     ],
+     "recall": 0.54,
+     "recall_ci": [
+      0.35,
+      0.71
+     ]
+    },
+    {
+     "threshold": 0.9,
+     "flagged": 13,
+     "tp": 12,
+     "fp": 1,
+     "fn": 14,
+     "precision": 0.92,
+     "precision_ci": [
+      0.67,
+      0.99
+     ],
+     "recall": 0.46,
+     "recall_ci": [
+      0.29,
+      0.65
+     ]
+    }
+   ],
+   "judge_checks_skipped": 0
+  },
+  "counterfix: live checks + panel": {
+   "findings": 28,
+   "positives": 26,
+   "bands": [
+    {
+     "band": "0.0-0.5",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.5-0.6",
+     "n": 3,
+     "correct": 3,
+     "precision": 1.0,
+     "ci": [
+      0.44,
+      1.0
+     ]
+    },
+    {
+     "band": "0.6-0.7",
+     "n": 9,
+     "correct": 6,
+     "precision": 0.67,
+     "ci": [
+      0.35,
+      0.88
+     ]
+    },
+    {
+     "band": "0.7-0.8",
+     "n": 0,
+     "correct": 0,
+     "precision": null,
+     "ci": null
+    },
+    {
+     "band": "0.8-0.9",
+     "n": 2,
+     "correct": 2,
+     "precision": 1.0,
+     "ci": [
+      0.34,
+      1.0
+     ]
+    },
+    {
+     "band": "0.9-1.0",
+     "n": 14,
+     "correct": 13,
+     "precision": 0.93,
+     "ci": [
+      0.69,
+      0.99
+     ]
+    }
+   ],
+   "sweep": [
+    {
+     "threshold": 0.0,
+     "flagged": 28,
+     "tp": 24,
+     "fp": 4,
+     "fn": 2,
+     "precision": 0.86,
+     "precision_ci": [
+      0.69,
+      0.94
+     ],
+     "recall": 0.92,
+     "recall_ci": [
+      0.76,
+      0.98
+     ]
+    },
+    {
+     "threshold": 0.5,
+     "flagged": 28,
+     "tp": 24,
+     "fp": 4,
+     "fn": 2,
+     "precision": 0.86,
+     "precision_ci": [
+      0.69,
+      0.94
+     ],
+     "recall": 0.92,
+     "recall_ci": [
+      0.76,
+      0.98
+     ]
+    },
+    {
+     "threshold": 0.6,
+     "flagged": 25,
+     "tp": 21,
+     "fp": 4,
+     "fn": 5,
+     "precision": 0.84,
+     "precision_ci": [
+      0.65,
+      0.94
+     ],
+     "recall": 0.81,
+     "recall_ci": [
+      0.62,
+      0.91
+     ]
+    },
+    {
+     "threshold": 0.7,
+     "flagged": 16,
+     "tp": 15,
+     "fp": 1,
+     "fn": 11,
+     "precision": 0.94,
+     "precision_ci": [
+      0.72,
+      0.99
+     ],
+     "recall": 0.58,
+     "recall_ci": [
+      0.39,
+      0.74
+     ]
+    },
+    {
+     "threshold": 0.8,
+     "flagged": 16,
+     "tp": 15,
+     "fp": 1,
+     "fn": 11,
+     "precision": 0.94,
+     "precision_ci": [
+      0.72,
+      0.99
+     ],
+     "recall": 0.58,
+     "recall_ci": [
+      0.39,
+      0.74
+     ]
+    },
+    {
+     "threshold": 0.9,
+     "flagged": 14,
+     "tp": 13,
+     "fp": 1,
+     "fn": 13,
+     "precision": 0.93,
+     "precision_ci": [
+      0.69,
+      0.99
+     ],
+     "recall": 0.5,
+     "recall_ci": [
+      0.32,
+      0.68
+     ]
+    }
+   ],
+   "judge_checks_skipped": 0
+  }
+ }
+}

@@ -59,17 +59,19 @@ class ToolUseCheck:
     def check(self, record: CallRecord, config: Config) -> list[Finding]:
         from counterfix.detect import agents
 
+        raw = record.metadata.get(agents.EXPECT_KEY)
+        expect = [str(t) for t in raw] if isinstance(raw, list) and raw else None
         traj = agents.of(record)
         if traj is None:
-            if not record.params.get("tools") or not record.tool_calls:
+            # A call that was expected to use a tool is checked even when it called none:
+            # that is the failure (audit fix H2). Without an expectation, a call with no
+            # tool calls is not judged here, so answering directly is never flagged.
+            if expect is None and (not record.params.get("tools") or not record.tool_calls):
                 raise SkipCheck("no tools offered or no tool calls on this call")
             traj = agents.from_records([record])
-        expect = record.metadata.get(agents.EXPECT_KEY)
         limit = record.metadata.get("max_steps")
         issues = agents.problems(
-            traj,
-            expect=expect if isinstance(expect, list) else None,
-            max_steps=limit if isinstance(limit, int) else None,
+            traj, expect=expect, max_steps=limit if isinstance(limit, int) else None
         )
         return [
             tool_finding(

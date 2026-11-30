@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 
 from counterfix import __version__
+from counterfix.core.presets import redact
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
@@ -103,6 +104,6 @@ def cmd_setup(args: argparse.Namespace) -> int:
         try:
             ok, how = probe_logprobs(spec)
         except Exception as exc:  # a missing SDK or key: say so, keep going
-            ok, how = False, f"could not ask: {str(exc)[:100]}"
+            ok, how = False, f"could not ask: {redact(str(exc))[:100]}"
         print(f"  {spec:<40} {'available' if ok else 'not available'}  ({how})")
     return 0

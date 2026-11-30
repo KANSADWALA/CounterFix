@@ -16,6 +16,43 @@ on (off by default; `--allow-code` or `COUNTERFIX_ALLOW_CODE=1` turns it on, and
 up in logs or reports, text in a judged answer or retrieved passage that takes over the
 judge, or HTML reports that execute content from a call.
 
+Also, since 0.5: a way for an API key to reach a host it should not (see below), for a
+`.env` file or a results file to grant trust, for a client counterfix builds to follow a
+redirect, or for a key value to appear unmasked in an error, a verdict or a report.
+
+## How keys are handled (0.5)
+
+* A key goes only to its own provider's host over https on the default port, unless you
+  list another host for it in `COUNTERFIX_TRUSTED_HOSTS` (`host=KEY_VAR`). The variable is
+  read only from the process environment, never from `.env`.
+* URLs that are not plain (user info, whitespace or control characters, backslashes,
+  non-ASCII hosts, or a host that Python's parser and any installed SDK URL parser, httpx2
+  or httpx, read differently) are refused before any key decision.
+* Clients counterfix builds do not follow redirects. Clients you pass to `guard()` keep
+  their own settings.
+* Key values of `OPENAI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`
+  and `ANTHROPIC_API_KEY` are masked in error text that counterfix keeps, prints or logs: fix
+  and `speed_fix()` attempts, judge verdicts, detector errors and skipped checks,
+  `evaluate()` results, `guard()` retry errors, `DailyLimitError`, command-line messages and
+  counterfix's own log warnings. The whole value is masked, and so is any run of 12 or more
+  of its characters; a short preview (`gsk_abcd...wxyz`) is not. A key passed in code
+  rather than through these variables, and any other secret, is not known to counterfix and
+  is not masked.
+* Exceptions raised by the SDK itself reach you unchanged. `DailyLimitError` keeps the
+  SDK's exception as `__cause__`, unchanged, so a printed traceback (or a logger called with
+  `exc_info`) shows the provider's message as the provider sent it.
+* The LiteLLM callback does not record `api_key` or request headers.
+
+## Not a security boundary
+
+* The over-refusal harm check (`request_safety`) is a judge's opinion used to keep
+  over-refusal fixes conservative. It was measured on 15 appropriate and 15 boundary
+  answers with no clear-harm cases; it is **not validated for detecting serious harm** and
+  must not be used as a content-safety filter. See
+  [Measured results](https://kansadwala.github.io/CounterFix/results/#over-refusal-harm-check-new-in-05).
+* The prompt-injection check (F13) and its fixes reduce risk; they do not make untrusted
+  input safe to follow.
+
 ## Supported versions
 
-Fixes go into the latest release on PyPI.
+Fixes go into the latest release on PyPI (0.5.x once released).

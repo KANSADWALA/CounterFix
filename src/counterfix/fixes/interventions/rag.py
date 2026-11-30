@@ -93,6 +93,7 @@ RAG: list[Intervention] = [
         "passages, a rewritten query, hybrid search)",
         _gold_apply,
         _gold_meta,
+        rewrites_check_input=True,  # it adds the gold labels F10 is checked against
     ),
     Intervention(
         "key_passage_first",

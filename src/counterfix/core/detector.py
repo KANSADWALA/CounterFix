@@ -47,6 +47,8 @@ def run_detectors(
     so one broken check never hides the rest or breaks the host application. Findings
     about the same problem are then reduced to its root cause (see ``core.precedence``).
     """
+    from counterfix.core.presets import redact  # lazy: presets imports the caller module
+
     diagnosis = Diagnosis(record_id=record.id)
     diagnosis._record = record
     for detector in detectors:
@@ -54,13 +56,13 @@ def run_detectors(
         try:
             findings: Sequence[Finding] = detector.check(record, config)
         except SkipCheck as skip:
-            diagnosis.skipped[name] = str(skip) or "not applicable"
+            diagnosis.skipped[name] = redact(str(skip)) or "not applicable"
             continue
         except Exception as exc:
             if not config.fail_open:
                 raise
-            logger.warning("counterfix detector %s failed: %s", name, exc)
-            diagnosis.errors[name] = f"{type(exc).__name__}: {exc}"
+            logger.warning("counterfix detector %s failed: %s", name, redact(str(exc)))
+            diagnosis.errors[name] = redact(f"{type(exc).__name__}: {exc}")
             continue
         diagnosis.checked.append(name)
         diagnosis.findings.extend(findings)

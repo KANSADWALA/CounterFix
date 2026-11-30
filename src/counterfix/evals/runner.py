@@ -24,6 +24,7 @@ from typing import Any
 
 from counterfix.core.caller import DailyLimitError, ModelCaller
 from counterfix.core.diagnosis import Diagnosis, Evidence, Finding
+from counterfix.core.presets import redact
 from counterfix.core.record import CallRecord
 from counterfix.core.types import FailureType
 from counterfix.evals.asking import (
@@ -203,7 +204,7 @@ def evaluate(
             except Exception as exc:
                 record = CallRecord(
                     messages=item.messages, params=item.params, model=caller.name,
-                    error=f"{type(exc).__name__}: {exc}",
+                    error=redact(f"{type(exc).__name__}: {exc}"),
                 )  # fmt: skip
         elif run is not None:
             record = _run_app(run, item)
@@ -234,7 +235,7 @@ def evaluate(
             try:
                 record = ask(item)
             except DailyLimitError as exc:
-                result.stopped = f"stopped after {len(records)} item(s): {exc}"
+                result.stopped = redact(f"stopped after {len(records)} item(s): {exc}")
                 break
             errors_in_a_row = errors_in_a_row + 1 if record.error else 0
             records.append((item, record))
@@ -306,7 +307,7 @@ def evaluate(
                     max_runs=max_runs, must_clear=clear, on_run=on_run,
                 )  # fmt: skip
             except DailyLimitError as exc:
-                result.stopped = result.stopped or f"fix search stopped: {exc}"
+                result.stopped = result.stopped or redact(f"fix search stopped: {exc}")
                 break
             result.fix_tried += 1
 

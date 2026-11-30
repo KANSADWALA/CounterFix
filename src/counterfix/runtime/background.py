@@ -92,6 +92,8 @@ def _run() -> None:
                 config.on_judged(record, diagnosis)
         except Exception as exc:  # never let one bad call stop the worker
             stats["errors"] += 1
-            logger.warning("counterfix background judge check failed: %s", exc)
+            from counterfix.core.presets import redact
+
+            logger.warning("counterfix background judge check failed: %s", redact(str(exc)))
         finally:
             _queue.task_done()

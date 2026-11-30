@@ -306,7 +306,28 @@ def test_standalone_fix_can_verify_the_gold_passage() -> None:
     first.metadata.update(item.metadata)
     report = counterfix.diagnose(first, judge=False)
     assert report.top is not None and report.top.failure_type is FailureType.RETRIEVAL_MISS
-    result = counterfix.fix(report, judge=False, caller=reader, check_retry=False)
+    # gold_passage adds the very passage F10 is checked against (audit finding C2), so only a
+    # check of the answer verifies it: here the item's reference answer ("14:00").
+    by_reference = counterfix.fix(report, judge=False, caller=reader, check_retry=False)
+    assert by_reference.fix is not None and by_reference.fix.name == "gold_passage"
+    # Without a reference answer and without your check it is not tried at all.
+    from counterfix.judges.tasks import REFERENCE_KEY
+
+    bare = first.model_copy(
+        update={"metadata": {k: v for k, v in first.metadata.items() if k != REFERENCE_KEY}}
+    )
+    unchecked = counterfix.fix(
+        counterfix.diagnose(bare, judge=False), judge=False, caller=reader, check_retry=False
+    )
+    assert unchecked.fix is None and "gold_passage not tried" in (unchecked.stopped or "")
+    # With your own check of the answer, it is verified.
+    result = counterfix.fix(
+        report,
+        judge=False,
+        caller=reader,
+        check_retry=False,
+        check=lambda r: str(ROWS[0]["answer"]) in r.answer_text,
+    )
     assert result.fix is not None and result.fix.name == "gold_passage"
     assert "gold-1" in result.fix.metadata["relevant"]
 

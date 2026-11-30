@@ -24,7 +24,7 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - Upgrading to 0.4: migrating.md
+  - Upgrading to 0.5: migrating.md
   - Core loop:
       - Plug it in: plugs.md
       - Diagnose a call: diagnose.md
@@ -34,6 +34,9 @@ nav:
       - Prompt regression tests: testing.md
   - In production:
       - In production: production.md
+      - Providers: providers.md
+      - Troubleshooting: troubleshooting.md
+      - Limitations: limitations.md
       - Model profiles: profiles.md
       - Prompt linter: lint.md
       - MCP server: mcp.md

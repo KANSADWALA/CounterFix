@@ -69,6 +69,50 @@ Each diagnosis becomes a short `counterfix.diagnosis` span under your request sp
 `gen_ai.*` attributes and `counterfix.failures`, `counterfix.top`,
 `counterfix.top.confidence` and `counterfix.top.fix`. Needs `pip install "counterfix[otel]"`.
 
+## Compressed responses (brotli)
+
+The clients counterfix builds (presets, `MODEL@http...` and `anthropic:` specs, and the
+synchronous copy of an async client you pass in) ask for `Accept-Encoding: gzip, deflate`.
+openai 3.x and anthropic 2.x decode brotli through httpx2, which needs `brotli` 1.2.0 or later
+but asks for brotli whenever any `brotli` is installed: with brotli 1.1.0 every brotli reply
+fails with `TypeError: process() takes no keyword arguments`. Asking for gzip/deflate avoids
+that without a new dependency.
+
+Two cases are not covered. A server that ignores `Accept-Encoding` and still sends brotli
+fails the same way, and so do clients you build yourself (counterfix uses them unchanged).
+If you see that error, upgrade brotli to 1.2 or later, or uninstall it:
+
+```bash
+python -c "import brotli; print(brotli.__version__)"   # < 1.2.0 is affected
+```
+
+## API keys and trusted hosts
+
+counterfix sends a key only to its own provider's host, over https on the default port
+(`OPENAI_API_KEY` to api.openai.com, `GROQ_API_KEY` to api.groq.com, `GEMINI_API_KEY` to
+generativelanguage.googleapis.com, `OPENROUTER_API_KEY` to openrouter.ai; the `anthropic:`
+spec gives `ANTHROPIC_API_KEY` to the Anthropic SDK, which uses its own default host). To let
+another host have one of the four, name both:
+
+```bash
+export COUNTERFIX_TRUSTED_HOSTS="llm.mycompany.internal=OPENAI_API_KEY"
+```
+
+Repeat the entry for a second key; a host listed without `=KEY` may be re-run against but
+gets no key. Keys go over https only, except to a loopback host you listed; localhost is not
+trusted unless listed. The variable is read only from your environment, never from a `.env`
+file. Unlisted hosts get the call without a key, with a warning that names the variable,
+never its value. Clients counterfix builds do not follow redirects, and key values echoed in
+errors are masked (`<OPENAI_API_KEY>`). Clients you build yourself and pass to `guard()`
+keep their own settings.
+
+## Rate limits and daily quotas
+
+Re-runs and judge calls wait out per-minute 429s (as the provider asks) and stop at once on
+a daily quota with `DailyLimitError`, sending nothing more through that caller. Gemini's
+structured quota errors are recognised. Details and limits:
+[Providers](providers.md#rate-limits-and-daily-quotas).
+
 ## Privacy
 
 No telemetry. Logs stay where you write them. Judge checks send the prompt and answer to

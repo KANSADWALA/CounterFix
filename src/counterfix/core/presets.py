@@ -3,10 +3,13 @@ judges from a short spec such as ``groq:openai/gpt-oss-20b``. Needs the ``openai
 
 from __future__ import annotations
 
+import importlib
 import os
+import re
 from pathlib import Path
 from typing import Any
 
+from counterfix._internal.encoding import with_accept_encoding
 from counterfix._internal.suggest import did_you_mean
 from counterfix.core.caller import OpenAICompatibleCaller
 
@@ -71,6 +74,8 @@ def load_env_file(path: str | Path) -> None:
             continue
         key, value = line.split("=", 1)
         key, value = key.strip(), value.strip().strip('"').strip("'")
+        if key == TRUSTED_HOSTS_ENV:
+            continue  # trust is yours to set: a .env file in the folder cannot grant it
         if key and value and key not in os.environ:
             os.environ[key] = value
 
@@ -83,7 +88,7 @@ def make_client(provider: str, *, timeout: float | None = None, max_retries: int
             f"choose from {', '.join(PRESETS)}"
         )
     try:
-        from openai import OpenAI
+        from openai import DefaultHttpxClient, OpenAI
     except ImportError as exc:
         raise ImportError('this needs the OpenAI SDK: pip install "counterfix[openai]"') from exc
     base_url, key_var, _ = PRESETS[provider]
@@ -94,6 +99,11 @@ def make_client(provider: str, *, timeout: float | None = None, max_retries: int
         "api_key": api_key,
         "timeout": timeout or DEFAULT_TIMEOUT.get(provider, 60.0),
         "max_retries": max_retries,
+        # httpx drops the key on a cross-origin redirect but re-sends the prompt (307/308)
+        # and any custom headers; provider APIs do not redirect API calls, so do not follow
+        "http_client": DefaultHttpxClient(follow_redirects=False),
+        # gzip/deflate only: an old brotli cannot decode httpx2's brotli (_internal/encoding)
+        "default_headers": with_accept_encoding(),
     }
     return OpenAI(base_url=base_url, **options) if base_url else OpenAI(**options)
 
@@ -115,14 +125,170 @@ def make_caller(spec: str, *, timeout: float | None = None) -> OpenAICompatibleC
     return OpenAICompatibleCaller(make_client(provider, timeout=timeout), model, provider=provider)
 
 
-def caller_for(spec: str, *, timeout: float | None = None) -> Any:
+TRUSTED_HOSTS_ENV = "COUNTERFIX_TRUSTED_HOSTS"
+"""Hosts you trust, comma-separated. ``host`` alone lets a results file re-run calls on that
+host, with no key; ``host=KEY_VAR`` also lets that one key go there (repeat the entry for
+another key). Keys go over https only, except to a loopback host you listed. Nothing is
+trusted by default (localhost included), and the value is never read from a .env file."""
+
+OFFICIAL_HOSTS: dict[str, str] = {
+    "OPENAI_API_KEY": "api.openai.com",
+    "GROQ_API_KEY": "api.groq.com",
+    "GEMINI_API_KEY": "generativelanguage.googleapis.com",
+    "OPENROUTER_API_KEY": "openrouter.ai",
+}
+"""Each provider key goes, with no configuration, only to its own provider's host (https,
+default port)."""
+
+SECRET_ENV_VARS = (*OFFICIAL_HOSTS, "ANTHROPIC_API_KEY")
+"""Key variables whose values are masked in error text (see :func:`redact`)."""
+
+_UNSAFE_URL = re.compile(r"[\\\s\x00-\x1f\x7f]")
+
+
+def _url_parts(url: str) -> tuple[str, str, int | None] | None:
+    """(scheme, host, port) of an http(s) URL, or None when the URL is anything but plain:
+    non-ASCII, whitespace, control characters or backslashes, user info (``user@host``),
+    a bad port, or a host that Python's parser and an SDK's (httpx2, httpx) read differently."""
+    from urllib.parse import urlparse
+
+    if not url.isascii() or _UNSAFE_URL.search(url):
+        return None
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or "@" in parsed.netloc:
+        return None
+    host = parsed.hostname.lower()
+    # every installed SDK URL parser must read the same host: httpx2 (openai 3.x, anthropic
+    # 2.x) and httpx (older SDKs). Checking httpx alone skipped the check where only httpx2
+    # is installed, and compared against a parser the SDK does not use where both are.
+    for name in ("httpx2", "httpx"):
+        try:
+            parser = importlib.import_module(name)
+        except ImportError:
+            continue
+        try:
+            if parser.URL(url).host.lower() != host:
+                return None
+        except Exception:
+            return None
+    return parsed.scheme, host, port
+
+
+def url_host(url: str) -> str:
+    """The host name of a URL, lower-case ('' when there is none or the URL is not plain)."""
+    parts = _url_parts(url)
+    return parts[1] if parts else ""
+
+
+def _trust() -> dict[str, set[str]]:
+    """``COUNTERFIX_TRUSTED_HOSTS`` as host -> the key variables that may go there."""
+    out: dict[str, set[str]] = {}
+    for entry in os.environ.get(TRUSTED_HOSTS_ENV, "").split(","):
+        host, _, key = entry.strip().partition("=")
+        host = host.strip().lower()
+        if host:
+            keys = out.setdefault(host, set())
+            if key.strip():
+                keys.add(key.strip())
+    return out
+
+
+def trusted_host(url: str) -> bool:
+    """True when you listed the URL's host in ``COUNTERFIX_TRUSTED_HOSTS`` (with or without
+    a key). This allows re-runs there; which keys may go there is :func:`may_send_key`."""
+    host = url_host(url)
+    return bool(host) and host in _trust()
+
+
+def local_host(url: str) -> bool:
+    """True for a server on this machine: ``localhost`` or a loopback IP literal. A name
+    that merely starts with "127." (``127.evil.example``) is not local."""
+    import ipaddress
+
+    host = url_host(url)
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def may_send_key(url: str, key_var: str | None) -> bool:
+    """May the key in ``key_var`` go to ``url``? Only (1) to that key's own provider host
+    over https on the default port, or (2) to a host you listed with that very key
+    (``host=KEY_VAR``), over https, or over http only when the host is loopback. Never by
+    default to localhost, to another provider, or to a host a file named."""
+    parts = _url_parts(url)
+    if not key_var or parts is None:
+        return False
+    scheme, host, port = parts
+    if key_var in _trust().get(host, set()):
+        return scheme == "https" or local_host(url)
+    return OFFICIAL_HOSTS.get(key_var) == host and scheme == "https" and port in (None, 443)
+
+
+def key_for(url: str, key_var: str | None) -> str | None:
+    """The key to send to ``url``: the value of ``key_var`` if :func:`may_send_key`."""
+    return os.environ.get(key_var) or None if key_var and may_send_key(url, key_var) else None
+
+
+ECHO_MIN = 12
+"""A run of at least this many characters of a key is masked as well: a server may echo
+a key cut short or with a few characters changed."""
+
+
+def redact(text: str) -> str:
+    """``text`` with the values of the API key variables masked (for errors a server or an
+    SDK may echo back): the whole value, and any run of :data:`ECHO_MIN` or more of its
+    characters. A short prefix and suffix (``gsk_abcd...wxyz``, as providers print keys)
+    is left as it is. Keys passed in code rather than through these variables are not
+    known here and are not masked."""
+    for name in SECRET_ENV_VARS:
+        value = os.environ.get(name)
+        if value and len(value) >= 8:
+            text = text.replace(value, f"<{name}>")
+            if len(value) > ECHO_MIN:
+                text = _mask_runs(text, value, f"<{name}>")
+    return text
+
+
+def _mask_runs(text: str, value: str, tag: str) -> str:
+    """Replace every stretch of ``text`` made of ECHO_MIN-character runs of ``value``."""
+    hit = [False] * len(text)
+    for i in range(len(value) - ECHO_MIN + 1):
+        part = value[i : i + ECHO_MIN]
+        at = text.find(part)
+        while at != -1:
+            hit[at : at + ECHO_MIN] = [True] * ECHO_MIN
+            at = text.find(part, at + 1)
+    if not any(hit):
+        return text
+    out: list[str] = []
+    for i, ch in enumerate(text):
+        if not hit[i]:
+            out.append(ch)
+        elif i == 0 or not hit[i - 1]:
+            out.append(tag)
+    return "".join(out)
+
+
+def caller_for(
+    spec: str, *, timeout: float | None = None, key_var: str | None = "OPENAI_API_KEY"
+) -> Any:
     """A ModelCaller from any spec counterfix takes on the command line:
 
     - ``provider:model`` for a preset (groq, gemini, ollama, openai, openrouter);
     - ``anthropic:model`` for Claude through the Anthropic SDK (``ANTHROPIC_API_KEY``);
     - ``MODEL@http(s)://base-url`` for any OpenAI-compatible server (vLLM, LM Studio,
       LiteLLM proxy, Azure OpenAI's ``/openai/v1`` endpoint ...); the key comes from
-      ``OPENAI_API_KEY`` if set.
+      ``key_var`` (``OPENAI_API_KEY``), and it is sent only where :func:`may_send_key`
+      allows: the key's own provider host, or a host in ``COUNTERFIX_TRUSTED_HOSTS``.
+      Anywhere else (localhost included) the call goes out with no key.
     """
     load_env_file(Path.cwd() / ".env")
     if "@http" in spec:
@@ -134,9 +300,24 @@ def caller_for(spec: str, *, timeout: float | None = None) -> Any:
             ) from exc
 
         model, base_url = spec.split("@", 1)
+        key = key_for(base_url, key_var)
+        if key is None and key_var and os.environ.get(key_var):
+            import warnings
+
+            warnings.warn(
+                f"counterfix: {key_var} is not sent to {url_host(base_url) or base_url}; keys go"
+                f" only to their own provider or to hosts listed in {TRUSTED_HOSTS_ENV}",
+                UserWarning,
+                stacklevel=2,
+            )
+        from openai import DefaultHttpxClient
+
         client = OpenAI(
             base_url=base_url,
-            api_key=os.environ.get("OPENAI_API_KEY") or "none",
+            api_key=key or "none",
+            # a redirect would re-send the prompt (and, same-origin, the key) elsewhere
+            http_client=DefaultHttpxClient(follow_redirects=False),
+            default_headers=with_accept_encoding(),  # gzip/deflate only, as for presets
             timeout=timeout or 60.0,
             max_retries=1,
         )
@@ -144,7 +325,7 @@ def caller_for(spec: str, *, timeout: float | None = None) -> Any:
     provider, _, model = spec.partition(":")
     if provider == "anthropic":
         try:
-            from anthropic import Anthropic
+            from anthropic import Anthropic, DefaultHttpxClient as AnthropicHttpxClient
         except ImportError as exc:
             raise ImportError("this needs the Anthropic SDK: pip install anthropic") from exc
         from counterfix.core.caller import AnthropicCaller
@@ -153,7 +334,13 @@ def caller_for(spec: str, *, timeout: float | None = None) -> Any:
             raise RuntimeError("set ANTHROPIC_API_KEY in your environment or .env file")
         if not model:
             raise ValueError("give the model: anthropic:<model name>")
-        return AnthropicCaller(Anthropic(timeout=timeout or 60.0, max_retries=1), model)
+        anthropic_client = Anthropic(
+            timeout=timeout or 60.0,
+            max_retries=1,
+            http_client=AnthropicHttpxClient(follow_redirects=False),  # as for presets
+            default_headers=with_accept_encoding(),  # gzip/deflate only, as for presets
+        )
+        return AnthropicCaller(anthropic_client, model)
     return make_caller(spec, timeout=timeout)
 
 

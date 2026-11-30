@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from counterfix.core.presets import redact
+
 
 def probe_logprobs(spec: str) -> tuple[bool, str]:
     """(available, how we know) for a ``provider:model`` spec. Sends one 5-token request."""
@@ -29,13 +31,13 @@ def probe_logprobs(spec: str) -> tuple[bool, str]:
     try:
         response = client.chat.completions.create(**request)
     except Exception as exc:
-        text = str(exc)
+        text = redact(str(exc))
         if "max_completion_tokens" in text:
             request["max_completion_tokens"] = request.pop("max_tokens")
             try:
                 response = client.chat.completions.create(**request)
             except Exception as again:
-                return False, f"refused: {str(again)[:120]}"
+                return False, f"refused: {redact(str(again))[:120]}"
         else:
             return False, f"refused: {text[:120]}"
     from counterfix.core.convert import token_logprobs

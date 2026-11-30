@@ -56,6 +56,36 @@ def make_panel() -> JudgePanel:
     return JudgePanel(judges)
 
 
+def incomplete_reason(result: Any) -> str | None:
+    """Why a fix() result is not a finished row, or None. A row is finished only when every
+    check could run: the model answered, no judge failed (a daily quota, an error, an
+    unreadable reply), no check crashed. Otherwise it is kept, marked "incomplete", and run
+    again on the next start; it never counts in the report or in --learn."""
+    if result.unreachable:
+        return f"the model could not be called: {result.unreachable}"[:200]
+    d = result.diagnosis
+    failed = sorted(k for k, v in d.skipped.items() if str(v).startswith("judge failed"))
+    if failed:
+        return "a judge failed in the diagnosis: " + ", ".join(failed)
+    if d.errors:
+        return "a check crashed in the diagnosis: " + ", ".join(sorted(d.errors))
+    for a in (result.retry, *result.attempts):
+        if a is not None and a.unverified:
+            return f"{a.name}: {a.unverified}"[:200]
+    return None
+
+
+def pending(items: list, done: dict[str, dict], redo_errors: bool) -> list:
+    """The items still to run: never run, finished as incomplete, or (with --redo-errors)
+    errored. A finished, complete row is never run again."""
+    out = []
+    for item in items:
+        row = done.get(item[2])
+        if row is None or "incomplete" in row or (redo_errors and "error" in row):
+            out.append(item)
+    return out
+
+
 def run_one(record: CallRecord, truth: set[str], key: str, panel: Any, callers: dict) -> dict:
     spec = target_spec(key, record.model or "")
     with _lock:
@@ -67,7 +97,7 @@ def run_one(record: CallRecord, truth: set[str], key: str, panel: Any, callers: 
     except Exception as exc:
         return {"key": key, "truth": sorted(truth), "error": f"{type(exc).__name__}: {exc}"}
     found = [f.failure_type.value for f in result.diagnosis.model_failures]
-    return {
+    row = {
         "key": key,
         "truth": sorted(truth),
         "found": found,
@@ -80,9 +110,15 @@ def run_one(record: CallRecord, truth: set[str], key: str, panel: Any, callers: 
         "stopped": result.stopped,
         "seconds": round(time.monotonic() - start, 1),
     }
+    reason = incomplete_reason(result)
+    if reason:
+        row["incomplete"] = reason
+    return row
 
 
 def report(rows: list[dict]) -> str:
+    unfinished = [r for r in rows if "incomplete" in r]
+    rows = [r for r in rows if "incomplete" not in r]  # run again; never counted
     ok = [r for r in rows if "error" not in r]
     found = [r for r in ok if r["found"]]
     right = [r for r in found if r["cause_right"]]
@@ -100,7 +136,8 @@ def report(rows: list[dict]) -> str:
     lines = [
         "# Counterfactual engine on the seed failures",
         "",
-        f"{len(rows)} labelled failures ({len(rows) - len(ok)} errors). Judges: "
+        f"{len(rows)} labelled failures ({len(rows) - len(ok)} errors; "
+        f"{len(unfinished)} incomplete, not counted). Judges: "
         f"{', '.join(JUDGES)} (panel). A run passes when the failure is gone with no new "
         "failure; a change counts as a fix only if it passes clearly more often than a plain "
         "retry (one-sided Fisher exact test, see counterfix.fixes.verify).",
@@ -163,6 +200,8 @@ def learn(rows: list[dict]) -> list[Path]:
     kind = {i.name: i.failure_type.value for i in INTERVENTIONS}
     by_model: dict[str, Profile] = {}
     for r in rows:
+        if "incomplete" in r or "error" in r:
+            continue  # only finished rows teach the profile
         model = (
             r["key"]
             .split("__")[1]
@@ -204,9 +243,7 @@ def main() -> None:
             for r, t, k in labelled_records(False)
             if t and (args.type is None or args.type in t)
         ][: args.limit]
-        todo = [
-            i for i in items if i[2] not in done or (args.redo_errors and "error" in done[i[2]])
-        ]
+        todo = pending(items, done, args.redo_errors)
         print(f"{len(items)} failures, {len(todo)} to run", flush=True)
         panel, callers = make_panel(), {}
         groups: dict[str, list] = {}
@@ -220,8 +257,9 @@ def main() -> None:
                     done[key] = row
                     with rows_path.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(row) + "\n")
+                    note = f"INCOMPLETE ({row['incomplete']}): " if "incomplete" in row else ""
                     print(
-                        f"[{len(done)}] {key}: "
+                        f"[{len(done)}] {key}: {note}"
                         f"{row.get('fix') or row.get('stopped') or row.get('error')}",
                         flush=True,
                     )

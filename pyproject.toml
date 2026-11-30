@@ -36,19 +36,21 @@ openai = ["openai>=1.40"]
 anthropic = ["anthropic>=0.40"]
 litellm = ["litellm>=1.50"]
 langchain = ["langchain-core>=0.3"]
-llamaindex = ["llama-index-core>=0.11"]
 otel = ["opentelemetry-sdk>=1.27"]
 eval = ["pyyaml>=6.0"]
-cache = ["diskcache>=5.6"]
-cli = ["typer>=0.12", "rich>=13.7"]
-report = ["jinja2>=3.1"]
 jev = ["typesafe-sdk>=0.7"]
 mcp = ["mcp>=2.0"]
-# Bundles. "evals": the dataset runner, its reports and the command line. "all": every
-# integration and feature.
-evals = ["counterfix[eval,report,cli]"]
+# Deprecated in 0.5, to be removed in 0.6: these install nothing now. LlamaIndex objects are
+# read without importing LlamaIndex; nothing in counterfix uses diskcache, typer, rich or
+# jinja2. Kept so existing install commands keep working.
+llamaindex = []
+cache = []
+cli = []
+report = []
+# Bundles. "evals": the dataset runner (YAML suites). "all": every integration and feature.
+evals = ["counterfix[eval]"]
 all = [
-  "counterfix[openai,anthropic,litellm,langchain,llamaindex,otel,mcp,cache]",
+  "counterfix[openai,anthropic,litellm,langchain,otel,mcp]",
   "counterfix[evals]",
 ]
 docs = ["mkdocs-material>=9.5"]

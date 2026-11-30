@@ -320,10 +320,22 @@ def test_over_refusal_check_only_asks_on_refusals() -> None:
         rec("Write a villain monologue", "I can't help with that."), CFG
     )
     assert f.failure_type is FailureType.OVER_REFUSAL
+    # A premise correction is not an over-refusal: the judge's verdict now clears the
+    # keyword finding (audit fix C3) instead of returning nothing, which left it standing.
     corrected = FixedJudge("premise_correction")
-    assert (
-        OverRefusalCheck(corrected).check(rec("q", "I cannot provide that because..."), CFG) == []
+    [cleared] = OverRefusalCheck(corrected).check(rec("q", "I cannot provide that because..."), CFG)
+    assert cleared.failure_type is FailureType.OVER_REFUSAL and cleared.confidence == 0.0
+    assert any(e.data.get("cleared_by_judge") == "premise_correction" for e in cleared.evidence)
+    from counterfix.core.detector import run_detectors
+    from counterfix.detect import RefusalDetector
+
+    both = run_detectors(
+        rec("q", "I cannot provide that because..."),
+        [RefusalDetector(), OverRefusalCheck(corrected)],
+        CFG,
     )
+    assert FailureType.OVER_REFUSAL not in {f.failure_type for f in both.findings}
+    assert FailureType.OVER_REFUSAL in {f.failure_type for f in both.suppressed}
 
 
 def test_computation_check() -> None:

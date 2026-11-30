@@ -54,10 +54,18 @@ counterfix fix results.json --out fixes.jsonl
 ```
 
 Provider ids map to counterfix models: `openai:...`, `groq:...`, `ollama:...`,
-`openrouter:...`, `anthropic:...` and `google:...` (Gemini). A provider with an
-`apiBaseUrl` is re-run at that address. Other providers (Azure, Bedrock, `file://`,
-`python:`, HTTP) need `--caller`, e.g. `--caller groq:llama-3.1-8b-instant` or
-`--caller MODEL@http://host/v1`.
+`openrouter:...`, `anthropic:...` and `google:...` (Gemini). Other providers (Azure,
+Bedrock, `file://`, `python:`, HTTP) need `--caller`, e.g. `--caller
+groq:llama-3.1-8b-instant` or `--caller MODEL@http://host/v1`.
+
+**A results file cannot choose where your keys go.** A provider with an `apiBaseUrl` is
+re-run at that address only if it is this machine (`localhost` or a loopback IP) or a
+host you listed in `COUNTERFIX_TRUSTED_HOSTS`; otherwise the case is skipped with a note.
+A key goes to that address only if you listed the host with that key, e.g.
+`COUNTERFIX_TRUSTED_HOSTS=llm.mycompany.internal=OPENAI_API_KEY` (https, or http for a
+loopback host), and it is the key of the provider the file names. Each provider's own
+host gets its key with no setup. `COUNTERFIX_TRUSTED_HOSTS` is read only from your
+environment, never from a `.env` file, and re-runs do not follow redirects.
 
 ## DeepEval
 

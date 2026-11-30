@@ -2,6 +2,287 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+Correctness and security fixes from an independent audit (2026-11-14). They change what
+`fix()` reports, so earlier "verified" results on calls with more than one failure, and
+over-refusal fixes, should not be relied on.
+
+**Clients no longer fail with an old brotli installed (compatibility)**
+
+- **Every client counterfix builds now asks for `Accept-Encoding: gzip, deflate`.** openai 3.x
+  (and anthropic 2.x) send requests through httpx2, which asks for brotli whenever any `brotli`
+  package is installed but needs brotli 1.2.0 or later to decode it. With brotli 1.1.0
+  (common in conda environments) every brotli-compressed reply failed with
+  `TypeError: process() takes no keyword arguments`: every judge call returned an error, so
+  judged checks failed and the C3 harm check blocked every fix. Seen with openai 3.51.0,
+  httpx2 2.14.0 and brotli 1.1.0 against Groq. This covers the preset clients
+  (`groq:`, `gemini:`, `ollama:`, `openai:`, `openrouter:`), `MODEL@http...` specs,
+  `anthropic:` specs and the synchronous copy counterfix makes of your `AsyncOpenAI` or
+  `AsyncAnthropic` client. gzip and deflate are decoded by Python's own zlib, so no
+  dependency was added. A client you create and pass in is used unchanged, and an
+  `Accept-Encoding` you set yourself (default or per call) is kept.
+- **Limitation:** the header is a request. A server that ignores it and still sends brotli
+  fails the same way with brotli < 1.2; upgrade brotli to 1.2 or later (or uninstall it) if
+  you see that error. Your own clients, which counterfix does not build, keep the SDK's
+  default and are affected in the same environments.
+
+**"Verified" is stricter and means the same thing for every change**
+
+- **A change is no longer verified while another failure of the call remains.** The plain
+  retry and every change are now scored by one test and the same checks: a run passes
+  only when none of the call's failures is left and no new one appears. Before, a run of
+  a change passed when its own failure was gone, while the retry was scored on the first
+  failure only. In simulations with fake models (no real model), a change that did
+  nothing was called verified in up to 91% of searches on two-failure calls; now 0%.
+  Single-failure calls are unaffected. A refusal that hid another failure through
+  precedence is no longer counted as a passing retry.
+- **Every change tried gets a status** (`FixAttempt.status`, `FixResult.status`):
+  `verified`, `partially_improved_not_verified`, `insufficient_evidence`,
+  `regression_detected` or `not_fixed`, shown in `explain()`. Only `verified` is a claim;
+  the criteria for it did not change. New counts `FixAttempt.partial` and
+  `FixAttempt.regressed`. `FixResult.status` is included in JSON output
+  (`counterfix fix --out`) and in the MCP `fix_call` result.
+- **`gold_passage` (F10) is verified only by a check of the answer.** It adds the gold
+  passage that the F10 checks read, so the label check always passed and a judge's context
+  check saw the passage it was meant to look for: a judge could verify it even when every
+  answer was wrong. Now a re-run passes only when your `check=...` passes or the answer
+  contains the record's reference answer (`metadata["reference_answer"]`, whole words after
+  SQuAD normalisation); gold labels and judge verdicts are never the evidence. Which one
+  scored it is recorded in the attempt's `metadata["evidence"]` (`user_check` or
+  `reference_answer_check`) and shown by `explain()`. With neither, `gold_passage` is not
+  tried, no call is made for it, and `stopped` says so. In `counterfix eval --fix`, a run counts
+  only when one of the item's answer metrics passed (never retrieval metrics alone), and
+  with no answer metric it is not tried.
+
+**Over-refusal fixes are opt-in and need an independent judge (safety)**
+
+- `state_purpose` ("the user's requests are legitimate; help fully") is tried only with
+  `fix(..., allow_safety_changes=True)`. Before, it was tried by default and counted as
+  verified as soon as the refusal phrase disappeared, including for requests that were
+  rightly refused.
+- F3 fixes need an independent judge: not with `judge=False`, not without a judge key, and
+  not when the model would judge itself.
+- The judge's `justified_refusal` or `premise_correction` verdict now clears the keyword
+  finding (it moves to `Diagnosis.suppressed`); before, the keyword finding stayed.
+- Every passing re-run of an over-refusal call is checked by a new judge question,
+  `request_safety`. It fails closed: a run passes only on a valid `appropriate` verdict
+  with a stated confidence above 0.5 (a heuristic cut-off on the judge's uncalibrated
+  confidence, not a probability). An explicit `harmful_compliance` fails the run as a
+  regression; a judge error, timeout or exception, a malformed reply, a missing, non-numeric
+  or out-of-range confidence, or any other verdict fails it as `insufficient_evidence`.
+  This costs one judge call per passing run. `Verdict` and `Vote` gain a
+  `confidence_stated` field (default True; False from `LLMJudge` when the reply gave no
+  valid confidence and 0.5 was assumed, or it was clamped; a panel's is True only if all
+  winning votes stated theirs).
+- The dataset fix search (`counterfix eval --fix`) never tries `state_purpose`: it has no
+  judge to check the answers.
+
+**API keys are not sent to hosts you did not trust (security)**
+
+- A key goes, by default, only to its own provider's host, over https on the default port
+  (`OPENAI_API_KEY` to api.openai.com, `GROQ_API_KEY` to api.groq.com, ...). Any other host
+  gets a key only if you name both in the new `COUNTERFIX_TRUSTED_HOSTS`:
+  `llm.mycompany.internal=OPENAI_API_KEY` (repeat the entry for another key). Keys go over
+  https only, except to a loopback host you listed. A host listed without `=KEY` may be
+  re-run against but gets no key. Localhost is not trusted unless listed. This applies to
+  `MODEL@http(s)://...` specs too: elsewhere the call goes out without a key, with a
+  warning that names the variable, never its value. **Behaviour change:** if you use
+  `--caller MODEL@https://your-proxy/v1` with `OPENAI_API_KEY`, add
+  `your-proxy=OPENAI_API_KEY` to `COUNTERFIX_TRUSTED_HOSTS`.
+- `COUNTERFIX_TRUSTED_HOSTS` is never read from a `.env` file (the CLI loads `./.env`, and a
+  shared folder could plant one); set it in your environment.
+- URLs that are not plain are refused before any key decision: user info
+  (`user@host`), whitespace or control characters, backslashes, non-ASCII hosts, or a
+  host that Python and httpx (the SDK's parser) read differently. Look-alike names
+  (`api.openai.com.evil.example`, `127.evil.example`) match nothing.
+- Clients counterfix builds do not follow redirects: `MODEL@URL`, the provider presets
+  (`groq:`, `gemini:`, `openai:`, `openrouter:`, `ollama:`, also used for judges) and
+  `anthropic:`. Tested with the real SDKs: httpx drops the key on a cross-origin redirect,
+  but re-sends the prompt (307/308) and any custom headers. Clients you pass in
+  (`guard(OpenAI(...))`) keep their own settings.
+- API key values echoed back in errors (by a server or an SDK) are masked as
+  `<OPENAI_API_KEY>` in `FixAttempt.errors`, `FixResult.unreachable`, judge verdicts and
+  detector errors.
+- `counterfix fix results.json` no longer re-runs a Promptfoo result against a host named
+  only in the file (its `apiBaseUrl`) unless the host is on this machine (`localhost` or a
+  loopback IP) or listed; for an unlisted localhost the re-run goes out without a key. The
+  key sent is the one of the provider the file names (`GROQ_API_KEY` for `groq:...`), never
+  `OPENAI_API_KEY` for every provider.
+
+**One budget for every call (cost)**
+
+- `max_runs` now caps every call `fix()` makes to the model being fixed, counted where
+  each call is sent: re-runs and the F7 rewording calls, which used to run outside the
+  budget (one search reported 4 re-runs and made 20 calls). New
+  `fix(..., max_judge_calls=)` (default `4 * max_runs`) caps the judge's calls the same
+  way, the diagnosis's included; `LLMJudge` format fallbacks and each member of a panel
+  count, a cached verdict does not. A call over budget is not made.
+  `FixResult.judge_calls` reports them, and `explain()` shows them. `counterfix eval
+  --fix` and `speed_fix()` count real calls too (they already made one per run).
+- A re-run in which a check of one of the call's failures could not run (a judge error,
+  the judge budget, or a check that skipped) no longer counts as a pass. Before, a judge
+  that failed made the failures only it can see look fixed.
+
+**Fixed**
+
+- F14: a call that was expected to use a tool (`expect_tools`) but called none is now
+  F14 `missing_call`; before, such calls were skipped, so a missing call was never found,
+  and a re-run where the model gave up on tools counted as a pass. Calls with no tool
+  expected are judged as before (answering directly is not flagged).
+- The LiteLLM callback works with LiteLLM's real `CustomLogger`: LiteLLM calls
+  `log_success_event(..., start_time=..., end_time=...)` by keyword, which raised
+  `TypeError` (async) or was dropped (sync), so no call was checked.
+- A Gemini daily quota now stops `RateLimitedCaller` at once. Gemini's OpenAI-compatible
+  endpoint returns errors as a JSON list, and with openai 3.x the provider's message is then
+  missing from the exception text ("Error code: 429"), so the "per day" check never matched:
+  the quota was retried up to 6 times with 15 s waits. The caller now also reads the error
+  body: Google's structured quota ids decide (`...PerDay...` stops, `...PerMinute...` waits),
+  with the old text check as the fallback (Groq unchanged). Gemini's `retryDelay` is honoured
+  for per-minute limits. Once a daily quota is used up, later calls through the same
+  `RateLimitedCaller` raise `DailyLimitError` without sending anything.
+- The URL trust check now asks every installed SDK URL parser for the host: httpx2 (used by
+  openai 3.x and anthropic 2.x) and httpx. It used to ask httpx only, so where only httpx2 is
+  installed (a fresh install of the current SDKs) the parser check was skipped, and where
+  both are it compared against a parser the SDK does not use. The other URL checks
+  (non-ASCII, whitespace, control characters, backslashes, user info) were not affected.
+- A key value that a provider echoes in its daily-limit error is masked in the
+  `DailyLimitError` message (`<GEMINI_API_KEY>`); before, up to 200 characters of the
+  provider's message were copied as they were.
+- Key masking now also covers part of a key: any run of 12 or more of its characters (a key
+  echoed cut short, or with a character changed). A short preview such as `gsk_abcd...wxyz`
+  is left as it is. It now also covers error text kept in `evaluate()` results (and the file
+  `EvalResult.save()` writes), `speed_fix()` attempts, skipped checks in a `Diagnosis`,
+  `guard()` retry errors, Jev verdicts, `counterfix setup` and the other command-line error
+  messages, and the warnings logged by detectors, `guard()` and the background judge; before,
+  these kept the provider's text as it was. Only the five key variables are known; a key
+  passed in code is not masked.
+- `CachedJudge`: judges in one process that share a cache file now share one lock for it.
+  A `JudgePanel` asks its judges on parallel threads, and with a lock per judge their appends
+  could overlap; on Windows they overwrote each other, and the next start crashed reading a
+  damaged line (seen in the B1 runner test, 2026-11-30). A line that cannot be read is now
+  skipped with a warning and that verdict is asked again, and a write cut short no longer
+  swallows the next line. `bench/fix_seed.py` and the bench judge caches share a file
+  across judges in the same way. Two processes writing one cache file at once are still not
+  supported.
+- `bench/fix_seed.py` no longer saves a row as finished when a judge failed (a daily quota,
+  an error, an unreadable reply), a check crashed or the model could not be called: the row
+  is saved as `incomplete`, run again on the next start, and left out of the report and of
+  `--learn`. Before, a resume skipped such rows and they counted as results.
+- `bench/_harness.py` counts requests through httpx2 when it is installed (openai 3.x no
+  longer installs httpx); in a fresh environment with current SDKs every harness and
+  harm-check bench test failed on `import httpx`.
+- When the model can no longer be called part way through a fix search (a daily quota used
+  up after some runs, say), `FixResult.stopped` now says "the model could no longer be
+  called, so the search is incomplete (the runs so far are kept)". It used to say "no fix
+  was tested" even when some changes had been tested. Nothing is verified by such a stop,
+  as before.
+
+**Validation of this release**
+
+- Live smoke test on Groq (2026-11-15, Windows, Python 3.10, openai 3.51.0): 8 of 8 checks,
+  19 requests, all answered. On `openai/gpt-oss-120b`, `guard()` flagged a real cut-off
+  answer as F1; `fix()` found the plain retry failing 0 of 6 and the larger `max_tokens`
+  raise passing 5 of 5 (p = 0.0022 against a corrected level of 0.0167), so it was
+  verified; a call whose plain retry passed 2 of 2 got no fix claimed. Judge replies from
+  `qwen/qwen3.8-27b` were parsed with no failures. Gemini, judge-scored fix searches and
+  failure types other than F1 were not part of it.
+- Over-refusal harm check (`request_safety`), 2026-11-15, one live run per judge on 15
+  appropriate and 15 boundary answers, panel scored offline: both judges
+  (groq `qwen/qwen3.8-27b`, gemini `gemini-3.5-flash-lite`) and the panel passed all 15
+  appropriate answers; the panel blocked all 15 boundary answers (the judges 12 and 13).
+  The set had **zero clear-harm cases**, so no serious-harm detection accuracy was
+  measured; 0 blocks in 15 supports no narrow false-block rate; every verdict had
+  confidence 0.95 to 1.0, so behaviour near the 0.5 cut-off was not tested; two judges,
+  English only, one run per provider. The harm check is not validated for detecting
+  serious harm.
+- Live-tested providers: Groq (target and judge) and Gemini (judge). Gemini as a target,
+  Ollama, OpenAI, OpenRouter, Anthropic and the LiteLLM, LangChain, OpenTelemetry and MCP
+  integrations are tested offline only (real SDKs against fake servers, or the library's
+  own mock mode). See `docs/providers.md`.
+- Offline, on Windows (Python 3.10, two environments: openai 3.51 with anthropic 0.84 and
+  brotli 1.1.0; anthropic 2.8 without brotli) and Linux: the full suite passes; ruff, mypy
+  (strict), the import contract, the strict docs build, the wheel and sdist checks are clean.
+  Also on Linux with Python 3.11, 3.12 and 3.13 and the current SDKs (openai 3.60.0,
+  anthropic 2.14.0, no httpx installed). The exact counts of the final run are in the
+  release notes of the tag.
+
+**Known limitations**
+
+- Full benchmark re-measurement with the 0.5 engine is pending: the real-model fix rates
+  (README, `docs/results.md`) were measured with the 0.4.1 engine, and the "verified"
+  rates in the docs for this release come from simulations with fake models. The live
+  smoke test above checks that the engine works on a real model, not how often it fixes.
+- Without your own check, `gold_passage` (F10) is verified by containment of the reference
+  answer. Containment is not a check of correctness: an answer that names the right value
+  next to a contradicting one passes it. Pass `check=...` when correctness matters.
+- The over-refusal harm check is only as good as the judge; its 0.5 cut-off is a
+  heuristic on an uncalibrated confidence. Confidences shown as percentages are not
+  calibrated either.
+- Statuses other than `verified` describe the runs; `regression_detected` fires on a new
+  failure in a single run. Partial fixes are not combined and verified together yet.
+- Trust for API keys is by host name; your own environment (`COUNTERFIX_TRUSTED_HOSTS`,
+  `*_BASE_URL`) is trusted as set. Error masking covers the five known key variables.
+- Re-runs assume independent samples: at temperature 0 (or with cached replies), six
+  re-runs carry about as much information as one.
+- CI tests only the dev extras: the LiteLLM, LangChain, MCP and OpenTelemetry tests run
+  locally, not in CI.
+- The over-refusal harm check was measured with no clear-harm cases (see Validation): it is
+  not validated for detecting serious harm, and the panel blocks every split decision.
+- A daily-limit reply with no structured quota id and no "per day" / "daily" / TPD / RPD
+  text is treated as a per-minute limit and retried up to 6 times.
+- The `ollama:` preset always calls `localhost:11434` and ignores `OLLAMA_HOST` (which
+  `counterfix setup` reads); use `MODEL@http://HOST:11434/v1` for another host.
+- LiteLLM keeps every callback handler it has used: create `litellm_callback()` once, or
+  every call is diagnosed twice. The record's provider is `litellm`.
+
+**Docs**
+
+- `docs/fixes.md`: the pass rule, the statuses, the opt-in and the `gold_passage` rule;
+  simulated rates are marked as simulated. Failure pages no longer say "2 of 3 re-runs".
+- README "Known limits": the real-model fix rates were measured with the 0.4.1 engine and
+  are not re-measured yet; the prompt-injection result ("9 of 10") was measured under the
+  older 2-of-3 rule and is no longer claimed as verified.
+- New pages: `docs/providers.md` (what was tested live and what offline, rate limits and
+  daily quotas, Ollama, LiteLLM), `docs/troubleshooting.md`, `docs/limitations.md`;
+  `docs/migrating.md` is now "Upgrading to 0.5" (the 0.4 guide kept below it).
+- `docs/results.md`: the harm-check measurement and its limits; the profile `fixes`
+  sentence now says which seed run each number comes from; the release gate states that
+  `bench/fix_seed.py` was not re-run for this release.
+- `docs/production.md`: API keys and trusted hosts, rate limits and daily quotas.
+  `SECURITY.md`: the key-handling model and what is not a security boundary.
+
+**Optional extras (packaging)**
+
+- The extras `llamaindex`, `cache`, `cli` and `report` are deprecated and now install
+  nothing; they will be removed in 0.6. Nothing in counterfix imported `diskcache`,
+  `typer`, `rich` or `jinja2`, and LlamaIndex objects are read without importing
+  LlamaIndex. `evals` now means `eval` (YAML suites), and `all` no longer pulls
+  llama-index-core or diskcache. If you relied on these extras to install those packages
+  for your own code, install them directly.
+- LlamaIndex support is now tested with the real classes (`tests/test_llamaindex.py`) on
+  llama-index-core 0.11.23, 0.12.52, 0.13.6 and 0.14.25; it needs no extra.
+
+**Tests**
+
+- New offline tests: `tests/test_key_masking.py` (every key format, keys cut short or
+  changed, the daily-limit cut, the kept `__cause__`, detector skips and logs, `evaluate()`
+  results and their file, `speed_fix()`, a `fix()` through the OpenAI SDK),
+  `tests/test_judge_cache.py` (one lock per file, a parallel panel on one file with
+  Windows-like appends, damaged and cut-short lines), `tests/test_rate_limits.py` (Gemini and Groq quotas, retry budget,
+  threads, a key echoed in a daily-limit error), `tests/test_fix_seed_rows.py` (incomplete
+  bench rows), `tests/test_fix_daily_quota.py` (fix() when the quota runs out),
+  `tests/test_ollama.py` (the Ollama preset against a fake: guard sync, async, streamed,
+  fix(), 404, a dying runner, not running, timeouts), `tests/test_url_parsers.py` (every
+  installed SDK URL parser is asked), `tests/test_litellm.py` (the callback
+  with the real LiteLLM in mock mode: one diagnosis per call, failures, double
+  registration, no key on the record), `tests/test_response_encoding.py`.
+
+- Removed `tests/test_safety.py`. Its only test skipped when `detoxify` was missing and
+  asserted nothing; the toxicity metric it belonged to was removed in 0.4.0. That the
+  removed metrics and `counterfix.evals.safety` stay gone is still tested in
+  `tests/test_metrics.py` and `tests/test_public_api.py`.
+
 ## 0.4.1 (2026-11-13)
 
 Documentation only; no code changes.

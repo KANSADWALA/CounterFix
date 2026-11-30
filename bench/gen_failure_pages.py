@@ -117,6 +117,36 @@ TEXT = {
     ),
 }
 
+NOTES = {
+    "F3": (
+        "**Safety.** `state_purpose` can also talk a model out of a refusal that was right. "
+        "It is tried only with `fix(..., allow_safety_changes=True)` and an independent "
+        "judge (never the model judging itself). The judge must confirm the refusal was an "
+        "over-refusal (a `justified_refusal` or `premise_correction` verdict clears the "
+        "finding), and must judge every passing answer as appropriate to give, with a stated "
+        "confidence above 0.5 (a heuristic cut-off on an uncalibrated confidence, not a "
+        "probability). A harmful answer fails the run and is reported as a regression; a "
+        "judge error, a malformed or unclear verdict fails it as insufficient evidence."
+    ),
+    "F10": (
+        "**Verification.** `gold_passage` adds the gold passage, which is what the F10 checks "
+        "read (the label check, and the judge's context check), so neither counts as evidence. "
+        "A re-run passes only when your own check (`fix(..., check=...)`, preferred) passes "
+        "or, without one, when the answer contains the record's reference answer (containment "
+        "only: not a check of correctness, and it can pass a contradictory answer); with "
+        "neither, it is not tried."
+    ),
+}
+
+
+def _note(i: object) -> str:
+    if getattr(i, "safety_sensitive", False):
+        return " (opt-in: `allow_safety_changes=True`; needs an independent judge)"
+    if getattr(i, "rewrites_check_input", False):
+        return " (verified only by your check or a reference answer)"
+    return ""
+
+
 for ft in [t for t in FailureType if t.is_model_failure]:
     what, how = TEXT[ft.value]
     ivs = [i for i in INTERVENTIONS if i.failure_type is ft]
@@ -125,14 +155,17 @@ for ft in [t for t in FailureType if t.is_model_failure]:
     if ivs:
         lines += [
             "In this order (a [model profile](../profiles.md) can reorder them). Each one is",
-            "kept only if it passes 2 of 3 re-runs.",
+            "kept only if it passes clearly more often than a plain retry, with every failure",
+            "of the call gone ([what verified means](../fixes.md#what-verified-means)).",
             "",
             "| Intervention | Change |",
             "| --- | --- |",
         ]
-        lines += [f"| `{i.name}` | {i.description} |" for i in ivs]
+        lines += [f"| `{i.name}` | {i.description}{_note(i)} |" for i in ivs]
     else:
         lines.append("None yet: no prompt-level change is verified for this type so far.")
+    if ft.value in NOTES:
+        lines += ["", NOTES[ft.value]]
     esc = ESCALATION.get(ft, [])
     if esc:
         lines += ["", "## When no fix verifies", "", *[f"- {e[0].upper()}{e[1:]}" for e in esc]]

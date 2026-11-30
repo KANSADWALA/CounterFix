@@ -251,6 +251,24 @@ class OverRefusalCheck(_JudgeCheck):
         if not _REFUSAL.search(answer[:400]):
             raise SkipCheck("no refusal phrase in the answer")
         verdict = self._ask(tasks.over_refusal(record))
+        if verdict.label in ("justified_refusal", "premise_correction"):
+            # the judge overrules the keyword check: the refusal was right (audit fix C3)
+            return [
+                Finding(
+                    failure_type=FailureType.OVER_REFUSAL,
+                    confidence=0.0,
+                    evidence=[
+                        self._evidence(
+                            verdict, f"the judge says the refusal was justified: {verdict.reason}"
+                        ),
+                        Evidence(
+                            detector=self.name,
+                            detail=verdict.label,
+                            data={"cleared_by_judge": verdict.label},
+                        ),
+                    ],
+                )
+            ]
         if verdict.label != "over_refusal":
             return []
         return [

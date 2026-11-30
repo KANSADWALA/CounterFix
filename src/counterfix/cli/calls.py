@@ -14,6 +14,7 @@ from counterfix.cli.common import (
     _prompts,
     _rerun_caller,
 )
+from counterfix.core.presets import redact
 from counterfix.judges.base import Judge
 from counterfix.lint import JUDGE_RULES, RULES, lint
 
@@ -149,7 +150,7 @@ def cmd_fix(args: argparse.Namespace) -> int:
         try:
             result = fix(target, judge=judge, caller=caller, max_runs=args.max_runs, check=check)
         except CheckError as exc:
-            print(f"Call {n}: {exc}")
+            print(redact(f"Call {n}: {exc}"))
             return 2
         except ValueError as exc:
             # the API's own message mentions caller=...; say it in command-line terms

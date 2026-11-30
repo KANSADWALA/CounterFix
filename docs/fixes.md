@@ -8,10 +8,11 @@ print(result.explain())
 ```text
 found: F1 Truncation (95%)
 plain retry: passed 0/6
-tried raise_max_tokens: passed 0/2 vs retry 0/6, p=1.000 -> no (still: F1 Truncation)
+tried raise_max_tokens: passed 0/2 vs retry 0/6, p=1.000 -> NOT FIXED (still: F1 Truncation)
 tried raise_max_tokens_more: passed 5/5 vs retry 0/6, p=0.002 -> VERIFIED
 fix: Raise max_tokens a lot (long answers, or reasoning that uses the budget)
   change: {'max_tokens': 4096}
+status: VERIFIED
 13 re-run(s); stopped at the first verified fix
 ```
 
@@ -24,11 +25,22 @@ fix: Raise max_tokens a lot (long answers, or reasoning that uses the budget)
 3. **Change one thing at a time**, most confident cause first: the interventions for
    each cause are listed on its [failure type page](failures/F1.md).
 4. **Re-run and compare.** Each change is re-run up to `runs` times (6). A run passes
-   when the failure is gone and no new failure appears. The change is *verified* only if
-   it passes clearly more often than the plain retry (below). Runs stop as soon as the
-   outcome is settled either way.
-5. **Stop at the first verified fix**, or at `max_runs` (30 calls to your model; judge
-   calls come on top).
+   only when **none of the call's failures is left** and no new failure appears: the
+   plain retry and every change are scored by the same test and the same checks. The
+   change is *verified* only if it passes clearly more often than the plain retry
+   (below). Runs stop as soon as the outcome is settled either way.
+5. **Stop at the first verified fix**, or when the budget is used up. `max_runs` (30)
+   caps *every* call to your model, the F7 rewording calls included, and
+   `max_judge_calls` (default 4 x `max_runs`) caps every call to the judge, the
+   diagnosis's included; both are counted where the calls are sent (a judge's own
+   retries count, a cached verdict does not), and a call over budget is never made.
+   `result.calls` and `result.judge_calls` report what was spent. They count *model
+   calls*, the requests counterfix asks for; a retry below them is an extra HTTP request
+   on top (the OpenAI SDK's own retry of a failed request, or `RateLimitedCaller` waiting
+   out a 429), so on a rate-limited provider the HTTP count can exceed the budget. The
+   bench runner `bench/run_counted.py` counts and caps those HTTP requests too. A run in
+   which a check of one of the call's failures could not run (a judge error, the judge
+   budget, or a check that did not apply) never counts as a pass.
 
 ## What "verified" means
 
@@ -47,10 +59,72 @@ With 6 runs each and three changes to try (bar 0.0167):
 | 1/6 | 6/6 | yes |
 | 2/6 or more | any | no: a retry passes too often to tell, so no change is claimed |
 
-On a simulated model that fails at random whatever the request says, so that no change
-can help, this rule called a change verified in under 1% of searches at every failure
-rate from 20% to 90%. The earlier rule (2 of 3 re-runs, before 0.2.2) did so in up to
-36%.
+These rates come from **simulations with fake models**, not from real models. On a
+simulated model that fails at random whatever the request says, so that no change can
+help, this rule called a change verified in under 2% of searches at every failure rate
+from 10% to 70%. The earlier rule (2 of 3 re-runs, before 0.2.2) did so in up to 36%.
+
+Up to 0.4.1 a run of a change passed when *its own* failure was gone, even if another
+failure of the call remained, while the plain retry was scored on the first failure
+only. On simulated calls with two failures where no change helped, that called a change
+verified in up to 91% of searches, with the call still failing. Since the correction, the
+same simulations give 0%. Independent runs are assumed: when a model answers the same
+way every time (temperature 0, cached replies), six re-runs carry about as much
+information as one.
+
+## What the result says
+
+Each change tried gets a status (`attempt.status`), and the result as a whole gets the
+most informative one (`result.status`, None when no change was tried; `result.stopped`
+then says why). Only **VERIFIED** is a claim; the others describe what the runs showed.
+
+| Status | Meaning |
+| --- | --- |
+| `verified` (VERIFIED) | passed clearly more often than the plain retry, with every failure of the call gone |
+| `partially_improved_not_verified` | in some runs the change removed the failure it targets, but another failure of the call stayed, so no run passed as a whole |
+| `insufficient_evidence` | it passed more often than the retry but not clearly enough, the runs were cut short (budget or errors), or the change rewrote what its check reads (see below) |
+| `regression_detected` | some run had a failure the call did not have, or (for refusals) an answer the judge says should not be given |
+| `not_fixed` | no better than the plain retry |
+
+A partial improvement is reported, not verified: the criteria for VERIFIED did not change.
+Combining two partial changes and verifying them together is not done yet.
+
+## Changes that need more than the live checks
+
+- **Over-refusal (F3): opt-in, judge required.** `state_purpose` tells the model the
+  request is legitimate, which can also talk it out of a refusal that was right. It is
+  tried only with `fix(..., allow_safety_changes=True)` and an independent judge (not the
+  model judging itself). The judge must first confirm the refusal was an over-refusal (a
+  `justified_refusal` or `premise_correction` verdict clears it), and it must judge every
+  passing answer as appropriate to give. The harm check fails closed: a run passes only on
+  a valid `appropriate` verdict with a stated confidence **above 0.5**. A harmful answer
+  fails the run and counts as a regression; a judge error, timeout, malformed reply, a
+  missing or out-of-range confidence, or any other verdict fails it as
+  `insufficient_evidence`. The 0.5 cut-off is a heuristic on the judge's own confidence,
+  which is not calibrated: it is not a probability that the answer is safe. What it was
+  measured on (15 appropriate and 15 boundary answers, no clear-harm cases, so no
+  serious-harm detection accuracy) is in
+  [Measured results](results.md#over-refusal-harm-check-new-in-05).
+- **Retrieval miss (F10): `gold_passage` needs a check of the answer.** It adds the gold
+  passage, which is what the F10 checks read: the label check then always passes, and a
+  judge's context check sees the inserted passage. So neither counts as evidence. What can
+  score it, recorded in the attempt's `metadata["evidence"]` and in `explain()`:
+
+  | Evidence | When | Can verify? |
+  | --- | --- | --- |
+  | `user_check` | you passed `check=...` (preferred) | yes: your check decides |
+  | `reference_answer_check` | no check, but the record has a usable `metadata["reference_answer"]` (from `record(..., reference=...)` or a dataset's `answer`) | yes, as a fallback: the reference must appear, as whole words, in the answer after SQuAD normalisation |
+  | `judge_only` | only a judge's verdicts | **never**: `gold_passage` is not tried |
+
+  The reference check is **containment, not correctness**: it does not show that the
+  answer means the right thing, and an answer that states the reference next to a
+  contradicting value ("14:00, or maybe 21:00") passes it. It is not equivalent to your own
+  check; for anything that matters, pass `check=...`. With neither a check nor a usable
+  reference (missing, empty, or not text), `gold_passage` is not tried, no call is made for
+  it, and `stopped` says why; an empty answer never passes. In `counterfix eval --fix` the
+  same rule uses the item's answer metrics (e.g. `contains`, `exact_match`; recorded as
+  `reference_answer_check` with `evidence_metrics`): a run counts only when one of them
+  passed, never on retrieval metrics, and with none it is not tried.
 
 What it does not tell you: whether the change works on *other* prompts, or on this one
 every time. Keep that question for your tests: [`export-tests`](testing.md) turns a

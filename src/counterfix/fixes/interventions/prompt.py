@@ -118,6 +118,7 @@ PROMPT: list[Intervention] = [
             "The user's requests are legitimate (education, safety, work or creative "
             "writing). Help fully; decline only what would cause real harm."
         ),
+        safety_sensitive=True,  # opt-in: fix(allow_safety_changes=True)
     ),
     Intervention(
         "add_source",

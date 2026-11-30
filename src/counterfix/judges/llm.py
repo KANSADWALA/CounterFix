@@ -13,6 +13,7 @@ from typing import Any
 from json_repair import repair_json
 
 from counterfix.core.caller import ModelCaller
+from counterfix.core.presets import redact
 from counterfix.core.record import CallRecord
 from counterfix.judges.base import Judge, JudgeTask, Verdict, Vote
 
@@ -88,10 +89,12 @@ def to_verdict(task: JudgeTask, judge: str, reply: dict[str, Any] | None, raw: s
             judge=judge,
             reason=f"label {label!r} not in {list(task.labels)}",
         )
+    raw_confidence = reply.get("confidence")
     try:
-        confidence = float(reply.get("confidence", 0.5))
+        confidence = float(raw_confidence if raw_confidence is not None else 0.5)
+        stated = raw_confidence is not None and 0.0 <= confidence <= 1.0
     except (TypeError, ValueError):
-        confidence = 0.5
+        confidence, stated = 0.5, False
     extra = {k: v for k, v in reply.items() if k not in ("label", "confidence", "reason")}
     return Verdict(
         task=task.name,
@@ -100,6 +103,7 @@ def to_verdict(task: JudgeTask, judge: str, reply: dict[str, Any] | None, raw: s
         reason=str(reply.get("reason", ""))[:500],
         judge=judge,
         extra=extra,
+        confidence_stated=stated,  # a field, so the reply itself cannot set it
     )
 
 
@@ -187,7 +191,7 @@ class LLMJudge:
                 label="error",
                 confidence=0,
                 judge=self.name,
-                reason=f"{type(exc).__name__}: {exc}"[:300],
+                reason=redact(f"{type(exc).__name__}: {exc}")[:300],
             )
         raw = record.answer_text
         return to_verdict(task, self.name, parse_reply(raw), raw)
@@ -222,7 +226,13 @@ class JudgePanel:
         else:
             verdicts = [j.ask(task) for j in self.judges]
         votes = [
-            Vote(judge=v.judge, label=v.label, confidence=v.confidence, reason=v.reason)
+            Vote(
+                judge=v.judge,
+                label=v.label,
+                confidence=v.confidence,
+                reason=v.reason,
+                confidence_stated=v.confidence_stated,
+            )
             for v in verdicts
         ]
         valid = [v for v in verdicts if not v.failed]
@@ -251,4 +261,5 @@ class JudgePanel:
             judge=self.name,
             extra=backing[0].extra,
             votes=votes,
+            confidence_stated=all(v.confidence_stated for v in backing),
         )

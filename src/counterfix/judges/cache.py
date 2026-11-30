@@ -4,27 +4,66 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
+import warnings
 from pathlib import Path
 
 from counterfix.judges.base import Judge, JudgeTask, Verdict
 
+_FILE_LOCKS: dict[str, threading.Lock] = {}
+_FILE_LOCKS_GUARD = threading.Lock()
+
+
+def _file_lock(path: Path) -> threading.Lock:
+    """One lock per cache file for the whole process, shared by every CachedJudge on it.
+
+    A JudgePanel asks its judges on parallel threads, and several judges often share one
+    file. With a lock per instance their appends could interleave; on Windows, appends
+    through separate handles are not atomic, and lines were overwritten."""
+    key = os.path.normcase(os.path.abspath(path))
+    with _FILE_LOCKS_GUARD:
+        return _FILE_LOCKS.setdefault(key, threading.Lock())
+
 
 class CachedJudge:
     """Wraps a judge; stores verdicts in a JSON-lines file keyed by (judge, task).
-    Error verdicts are never cached, so failed calls are retried next time."""
+    Error verdicts are never cached, so failed calls are retried next time.
+
+    Judges in one process may share a file. Two processes must not write to the same file
+    at once: lines they damage are skipped on load (with a warning) and those verdicts
+    are asked again, so damage costs calls, never a wrong verdict or a crash."""
 
     def __init__(self, judge: Judge, path: str | Path, *, offline: bool = False):
         self.judge = judge
         self.offline = offline  # True: answer only from the cache, never call the judge
         self.path = Path(path)
-        self._lock = threading.Lock()
+        self._lock = _file_lock(self.path)
         self._store: dict[str, Verdict] = {}
+        self.damaged_lines = 0  # lines in the file that could not be read (skipped)
         if self.path.is_file():
-            for line in self.path.read_text(encoding="utf-8").splitlines():
-                if line.strip():
+            with self._lock:
+                text = self.path.read_bytes().decode("utf-8", errors="replace")
+            for line in text.splitlines():
+                if not line.strip():
+                    continue
+                try:
                     item = json.loads(line)
-                    self._store[item["key"]] = Verdict.model_validate(item["verdict"])
+                    verdict = Verdict.model_validate(item["verdict"])
+                    key = item["key"]
+                    if not isinstance(key, str):
+                        raise TypeError("key is not a string")
+                except (ValueError, TypeError, KeyError):  # pydantic errors are ValueErrors
+                    self.damaged_lines += 1
+                    continue
+                self._store[key] = verdict
+        if self.damaged_lines:
+            warnings.warn(
+                f"{self.path}: {self.damaged_lines} damaged line(s) skipped; "
+                "those verdicts will be asked again",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         self.hits = 0
 
     @property
@@ -52,14 +91,22 @@ class CachedJudge:
             )
         verdict = self.judge.ask(task)
         if not verdict.failed:
+            line = json.dumps({"key": key, "verdict": verdict.model_dump(mode="json")}) + "\n"
             with self._lock:
                 self._store[key] = verdict
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                with self.path.open("a", encoding="utf-8") as fh:
-                    fh.write(
-                        json.dumps({"key": key, "verdict": verdict.model_dump(mode="json")}) + "\n"
-                    )
+                self._append(line.encode("utf-8"))
         return verdict
+
+    def _append(self, data: bytes) -> None:
+        """Append one line in one write. Call with the file's lock held."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("ab") as fh:
+            if fh.tell() > 0:  # an earlier write cut short leaves no newline: start a new line
+                with self.path.open("rb") as rh:
+                    rh.seek(-1, os.SEEK_END)
+                    if rh.read(1) != b"\n":
+                        data = b"\n" + data
+            fh.write(data)
 
     def cache_only(self) -> CachedJudge:
         """A view of the same cache that never calls the judge."""

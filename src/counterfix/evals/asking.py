@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from counterfix.core.caller import DailyLimitError
+from counterfix.core.presets import redact
 from counterfix.core.record import CallRecord, Message
 from counterfix.evals.data import EvalItem
 
@@ -72,7 +73,7 @@ def _run_app(app: Callable[[str], Any], item: EvalItem) -> CallRecord:
     except Exception as exc:
         return CallRecord(
             messages=[Message(role="user", content=question)],
-            error=f"{type(exc).__name__}: {exc}",
+            error=redact(f"{type(exc).__name__}: {exc}"),
             metadata={QUESTION_KEY: question},
         )
     latency = (time.perf_counter() - start) * 1000
@@ -106,7 +107,7 @@ def _ask_all(
                 record = future.result()
             except DailyLimitError as exc:
                 stop.set()
-                stopped = stopped or f"stopped early: {exc}"
+                stopped = stopped or redact(f"stopped early: {exc}")
                 continue
             if record is not None:
                 answers[k] = record

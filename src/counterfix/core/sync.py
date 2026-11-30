@@ -15,6 +15,8 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
+from counterfix._internal.encoding import with_accept_encoding
+
 # Request fields that only shape how a reply is delivered, never what the model says.
 _DELIVERY_PARAMS = frozenset({"stream", "stream_options"})
 _SDKS = frozenset({"openai", "anthropic"})  # packages whose Async* clients have a sync twin
@@ -56,8 +58,9 @@ def sync_client(client: Any) -> Any:
             if name in accepted and getattr(client, name, None) is not None
         }
         headers = getattr(client, "_custom_headers", None)
-        if "default_headers" in accepted and headers:
-            kwargs["default_headers"] = dict(headers)
+        if "default_headers" in accepted:
+            # the user's headers, plus gzip/deflate only unless they chose an encoding
+            kwargs["default_headers"] = with_accept_encoding(headers)
         return twin_cls(**kwargs)
     except Exception:
         return client

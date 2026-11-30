@@ -38,16 +38,28 @@ test; DeepEval and Ragas files need `--caller` to re-run. See
 > prompt-injection checks, token confidence, and agent and tool-call checks. APIs may
 > still change.
 >
-> **Known limits.** Verified fixes are common for cut-off answers and broken JSON, rare
-> for invented facts (3 of 14 on our seed set) and none yet for over-refusals or false
-> premises: there counterfix says so and lists what to try instead. For code that gives
+> **Known limits.** Up to 0.4.1, `fix()` could call a change verified while another
+> failure of the same call remained; this is corrected in 0.5 (in simulations
+> with fake models, such false verifications reached about 90% of searches on two-failure
+> calls, and are now 0%). The real-model fix rates below were measured with the 0.4.1
+> engine and have not been re-measured yet: verified fixes were common for cut-off
+> answers and broken JSON, rare for invented facts (3 of 14 on our seed set) and none for
+> over-refusals or false premises. Over-refusal fixes are now opt-in
+> (`fix(allow_safety_changes=True)`) and need an independent judge. For code that gives
 > wrong results, a small model (qwen2.5:3b) got a verified fix on 2 of 8 repeatable
-> failures. For prompt injection, one fix (`delimit_untrusted`) was verified on 9 of 10
-> injected probes for gpt-oss-120b, none for qwen2.5:3b. The 20-probe `tools` probe set
+> failures. For prompt injection, `delimit_untrusted` stopped 9 of 10 injected probes for
+> gpt-oss-120b under the older 2-of-3 rule (2 of 2 re-runs each); that does not meet
+> today's test (2 of 2 against a 0 of 6 retry gives p = 0.036), so it is not claimed as
+> verified until it is re-measured. Nothing verified for qwen2.5:3b. The 20-probe `tools` probe set
 > is a smoke test (qwen2.5:3b passes all 20), not a model comparison. Shipped model
 > profiles are small (54 probes; qwen2.5:3b only partly measured). The labels behind our accuracy
-> numbers are reference labels; a human spot check agreed with 33 of 35 of them. See
-> [`docs/results.md`](https://kansadwala.github.io/CounterFix/results/).
+> numbers are reference labels; a human spot check agreed with 33 of 35 of them. The new
+> over-refusal harm check passed all 15 appropriate answers it was measured on, but the set
+> had no clear-harm cases: it is not validated for detecting serious harm. Live-tested with
+> 0.5: Groq (target and judge) and Gemini (judge); other providers and integrations are
+> tested offline. See [`docs/results.md`](https://kansadwala.github.io/CounterFix/results/),
+> [providers](https://kansadwala.github.io/CounterFix/providers/) and
+> [limitations](https://kansadwala.github.io/CounterFix/limitations/).
 
 ## Install
 
@@ -75,10 +87,11 @@ print(counterfix.fix(r).explain())  # 3. get a fix that was re-run and verified
 ```text
 found: F1 Truncation (95%)
 plain retry: passed 0/6
-tried raise_max_tokens: passed 0/2 vs retry 0/6, p=1.000 -> no (still: F1 Truncation)
+tried raise_max_tokens: passed 0/2 vs retry 0/6, p=1.000 -> NOT FIXED (still: F1 Truncation)
 tried raise_max_tokens_more: passed 5/5 vs retry 0/6, p=0.002 -> VERIFIED
 fix: Raise max_tokens a lot (long answers, or reasoning that uses the budget)
   change: {'max_tokens': 4096}
+status: VERIFIED
 13 re-run(s); stopped at the first verified fix
 ```
 
@@ -330,9 +343,10 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Optional extras: `openai`, `anthropic`, `litellm`, `langchain`, `llamaindex`, `otel`,
-`eval`, `mcp`, `cache`, `cli`, `report`, `jev`; bundles `evals` (dataset runs, reports
-and the command line) and `all`.
+Optional extras: `openai`, `anthropic`, `litellm`, `langchain`, `otel`, `eval`, `mcp`,
+`jev`; bundles `evals` (dataset runs from YAML suites) and `all`. LlamaIndex needs no
+extra: counterfix reads its objects without importing it. The extras `llamaindex`,
+`cache`, `cli` and `report` are deprecated and install nothing (removal planned for 0.6).
 
 `python bench/dev_walkthrough.py SPEC` uses the library as a developer would against a real
 model (about 40 small calls) and prints OK or the error for each step.

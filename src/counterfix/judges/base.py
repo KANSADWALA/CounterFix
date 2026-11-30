@@ -30,6 +30,8 @@ class Vote(BaseModel):
     label: str
     confidence: float
     reason: str = ""
+    confidence_stated: bool = True
+    """False when the judge gave no valid confidence (see :class:`Verdict`)."""
 
 
 class Verdict(BaseModel):
@@ -43,6 +45,10 @@ class Verdict(BaseModel):
     judge: str = ""
     extra: dict[str, Any] = Field(default_factory=dict)
     votes: list[Vote] = Field(default_factory=list)
+    confidence_stated: bool = True
+    """False when the reply gave no valid confidence (missing, not a number, or outside
+    0..1), so ``confidence`` is an assumed 0.5 or a clamped value. Safety checks treat
+    such a verdict as unclear."""
 
     @property
     def failed(self) -> bool:

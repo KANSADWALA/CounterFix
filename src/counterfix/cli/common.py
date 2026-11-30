@@ -8,6 +8,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+from counterfix.core.presets import redact
 from counterfix.judges.base import Judge
 from counterfix.lint import LintIssue
 
@@ -54,7 +55,7 @@ def _cli_judge(choice: str) -> Judge | None:
         print(exc)
         return None
     except Exception as exc:
-        print(f"Could not set up the judge {choice!r}: {exc}")
+        print(redact(f"Could not set up the judge {choice!r}: {exc}"))
         return None
     print(f"Judge: {judge.name} ({source})\n")
     return judge
@@ -82,16 +83,17 @@ def _no_answers(result: Any) -> str:
     return ""
 
 
-def _rerun_caller(spec: str) -> Any:
+def _rerun_caller(spec: str, *, key_var: str | None = "OPENAI_API_KEY") -> Any:
     """A paced caller for any model spec the CLI takes (provider:model, anthropic:model,
-    MODEL@http://host/v1); prints the problem and exits 2 on a spec it cannot use."""
+    MODEL@http://host/v1); prints the problem and exits 2 on a spec it cannot use.
+    ``key_var`` names the key a ``MODEL@URL`` spec may send (see ``caller_for``)."""
     from counterfix.core.caller import RateLimitedCaller
     from counterfix.core.presets import caller_for, pace_for
 
     try:
-        return RateLimitedCaller(caller_for(spec, timeout=120), pace_for(spec))
+        return RateLimitedCaller(caller_for(spec, timeout=120, key_var=key_var), pace_for(spec))
     except ValueError as exc:
-        print(f"cannot use the model {spec!r}: {exc}")
+        print(redact(f"cannot use the model {spec!r}: {exc}"))
         raise SystemExit(2) from None
 
 

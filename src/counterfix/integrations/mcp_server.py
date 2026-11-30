@@ -140,6 +140,7 @@ def fix_call(
     return {
         "explain": result.explain(),
         "verified": best is not None,
+        "status": result.status,  # verified, partially_improved_not_verified, not_fixed, ...
         "change": None if best is None else best.changed,
         "messages": None
         if best is None or best.messages is None

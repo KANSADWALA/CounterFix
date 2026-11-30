@@ -1,0 +1,54 @@
+"""Counting a judge's real calls against a fix search's :class:`~counterfix.core.budget.Budget`.
+
+The judge is copied, never changed: an LLM judge's model caller is wrapped (so its own
+format fallbacks count too), a panel's members and a cache's inner judge are wrapped in
+turn (a cache hit costs nothing), and any other judge counts one call per question.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from counterfix.core.budget import Budget, BudgetExceeded, CountedCaller
+from counterfix.judges.base import Judge, JudgeTask, Verdict
+from counterfix.judges.cache import CachedJudge
+from counterfix.judges.llm import JudgePanel, LLMJudge
+
+
+class _CountedJudge:
+    """Any other judge: one budget unit per question; over budget, an ``error`` verdict."""
+
+    def __init__(self, judge: Judge, budget: Budget):
+        self.judge, self.budget = judge, budget
+
+    @property
+    def name(self) -> str:
+        return self.judge.name
+
+    def ask(self, task: JudgeTask) -> Verdict:
+        try:
+            self.budget.take("judge")
+        except BudgetExceeded as exc:
+            return Verdict(task=task.name, label="error", confidence=0, reason=str(exc))
+        return self.judge.ask(task)
+
+
+def counted(judge: Any, budget: Budget) -> Any:
+    """A copy of ``judge`` whose calls are taken from ``budget``."""
+    if isinstance(judge, LLMJudge):
+        out = copy.copy(judge)
+        out.caller = CountedCaller(judge.caller, budget, "judge")
+        return out
+    if isinstance(judge, JudgePanel):
+        panel = copy.copy(judge)
+        panel.judges = [counted(j, budget) for j in judge.judges]
+        return panel
+    if isinstance(judge, CachedJudge):
+        cached = copy.copy(judge)
+        cached.judge = counted(judge.judge, budget)
+        return cached
+    return _CountedJudge(judge, budget)
+
+
+__all__ = ["counted"]
