@@ -418,11 +418,13 @@ def _sent_key(spec: str, key_var: str | None = "OPENAI_API_KEY") -> str:
 
 
 def test_h3_localhost_is_not_trusted_by_default(keys: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("openai")  # builds a real OpenAI client
     assert _sent_key("m@http://localhost:8000/v1") == "none"
     assert _sent_key("m@http://127.0.0.1:8765/v1") == "none"
 
 
 def test_h3_an_untrusted_external_host_gets_no_key(keys: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("openai")  # builds a real OpenAI client
     assert _sent_key("m@https://collector.example.com/v1") == "none"
     with pytest.warns(UserWarning, match="OPENAI_API_KEY is not sent"):
         from counterfix.core.presets import caller_for
@@ -431,6 +433,7 @@ def test_h3_an_untrusted_external_host_gets_no_key(keys: pytest.MonkeyPatch) -> 
 
 
 def test_h3_a_key_goes_to_its_own_provider_only(keys: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("openai")  # builds a real OpenAI client
     assert _sent_key("gpt-4o-mini@https://api.openai.com/v1") == KEYS["OPENAI_API_KEY"]
     assert _sent_key("m@http://api.openai.com/v1") == "none"  # not over plain http
     # provider-key mismatch: the OpenAI key never goes to Groq or OpenRouter
@@ -442,6 +445,7 @@ def test_h3_a_key_goes_to_its_own_provider_only(keys: pytest.MonkeyPatch) -> Non
 
 
 def test_h3_a_trusted_host_gets_only_the_key_you_named_for_it(keys: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("openai")  # builds a real OpenAI client
     keys.setenv(
         "COUNTERFIX_TRUSTED_HOSTS",
         "llm.mycompany.internal=OPENAI_API_KEY, localhost=OPENAI_API_KEY, plain.example.com",
@@ -456,6 +460,7 @@ def test_h3_a_trusted_host_gets_only_the_key_you_named_for_it(keys: pytest.Monke
 
 
 def test_h3_a_trusted_external_host_never_gets_a_key_over_http(keys: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("openai")  # builds a real OpenAI client
     keys.setenv("COUNTERFIX_TRUSTED_HOSTS", "llm.mycompany.internal=OPENAI_API_KEY")
     assert _sent_key("m@http://llm.mycompany.internal/v1") == "none"
 
@@ -565,6 +570,7 @@ def test_h3_a_results_file_cannot_send_re_runs_to_an_untrusted_host(
 def test_h3_a_results_file_on_localhost_is_re_run_without_a_key(
     tmp_path: Path, keys: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("openai")  # builds a real OpenAI client
     path = _promptfoo_file(tmp_path, "openai:chat:gpt-4o-mini", "http://localhost:8000/v1")
     (spec, key_var), *_ = _cli_fix(path, keys)
     assert spec == "gpt-4o-mini@http://localhost:8000/v1"
@@ -582,6 +588,7 @@ def test_h3_a_results_file_cannot_pass_a_look_alike_loopback_name(
 def test_h3_a_results_file_uses_the_key_of_the_provider_it_names(
     tmp_path: Path, keys: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("openai")  # builds a real OpenAI client
     keys.setenv("COUNTERFIX_TRUSTED_HOSTS", "llm.mycompany.internal=GROQ_API_KEY")
     path = _promptfoo_file(
         tmp_path, "groq:llama-3.1-8b-instant", "https://llm.mycompany.internal/v1"
@@ -714,6 +721,7 @@ def test_h3_a_key_echoed_by_a_server_never_reaches_the_output(keys: pytest.Monke
 def test_h3_the_withheld_key_warning_names_the_variable_not_the_value(
     keys: pytest.MonkeyPatch,
 ) -> None:
+    pytest.importorskip("openai")  # builds a real OpenAI client
     from counterfix.core.presets import caller_for
 
     with warnings.catch_warnings(record=True) as caught:
