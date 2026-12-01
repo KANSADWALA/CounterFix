@@ -13,7 +13,7 @@ in this order:
 5. the model being checked judges itself, with a :class:`SelfJudgeWarning`, because
    judges are lenient with their own mistakes.
 
-If nothing is available, :class:`NoJudgeError` explains how to get a free judge.
+If nothing is available, :class:`NoJudgeError` explains how to configure a judge.
 """
 
 from __future__ import annotations
@@ -49,8 +49,8 @@ FAMILIES = (
 
 NO_JUDGE_HELP = """Judge checks need a model to act as the judge, and none was found.
 Any one of these works:
-  * a free Groq key:   set GROQ_API_KEY      (https://console.groq.com/keys)
-  * a free Gemini key: set GEMINI_API_KEY    (https://aistudio.google.com/apikey)
+  * a Groq key:        set GROQ_API_KEY      (https://console.groq.com/keys)
+  * a Gemini key:      set GEMINI_API_KEY    (https://aistudio.google.com/apikey)
   * a local model:     install Ollama (https://ollama.com), then: ollama pull qwen2.5:7b
   * any other model:   counterfix.configure(judge="provider:model")
                        or set COUNTERFIX_JUDGE=provider:model
@@ -194,8 +194,8 @@ def resolve_judge(
 
         warnings.warn(
             f"counterfix: no separate judge found, so {target_model} is judging its own "
-            "answer. Judges are lenient with their own mistakes; set GROQ_API_KEY or "
-            f"GEMINI_API_KEY (free) or {ENV_VAR} for an independent judge.",
+            "answer. Judges are lenient with their own mistakes; set GROQ_API_KEY, "
+            f"GEMINI_API_KEY or {ENV_VAR} for an independent judge.",
             SelfJudgeWarning,
             stacklevel=3,
         )

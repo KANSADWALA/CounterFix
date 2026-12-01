@@ -1,5 +1,5 @@
 site_name: counterfix
-site_description: Find out why an LLM call failed, and prove the fix works.
+site_description: Find out why an LLM call failed, and whether a fix really beats a plain retry.
 site_url: https://kansadwala.github.io/CounterFix/
 repo_url: https://github.com/KANSADWALA/CounterFix
 strict: true

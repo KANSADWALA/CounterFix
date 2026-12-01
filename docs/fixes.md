@@ -5,6 +5,9 @@ result = counterfix.fix(response)
 print(result.explain())
 ```
 
+Example output for a cut-off answer (illustrative: the counts, p-values and the change
+that wins vary with the model and the call):
+
 ```text
 found: F1 Truncation (95%)
 plain retry: passed 0/6

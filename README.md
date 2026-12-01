@@ -6,61 +6,91 @@
 [![Docs](https://img.shields.io/badge/docs-online-blue)](https://kansadwala.github.io/CounterFix/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/KANSADWALA/CounterFix/blob/main/LICENSE)
 
-**Find out why an LLM call failed, and prove the fix works.**
+**Find out why an LLM call failed, and whether a fix really beats a plain retry.**
 
-One line around the client you already use. counterfix names the likely failure type
-(F1 to F14) on every call. Ask it for a fix and it changes one thing at a time (raises
-`max_tokens`, asks for bare JSON, adds the source text, tells the model to check the
-question's premises, repeats a missed instruction) and re-runs the call. A change counts
-only if it passes clearly more often than re-running the call unchanged (a Fisher exact
-test against a plain retry). When none does, counterfix says so and lists what to try
-next. We call this **counterfactual diagnosis**.
+When an LLM call fails, the usual move is to edit the prompt, run it again and, if the
+next attempt works, call it fixed. But LLM output varies from run to run: the unchanged
+call might have passed on that retry too.
 
-counterfix works alongside your evaluation and tracing tools (DeepEval, Ragas, Promptfoo,
-Langfuse, MLflow, ...): they tell you *that* calls fail and how often; counterfix tells you
-*why* one failed and which change verifiably fixes it.
+| | The question it answers |
+| --- | --- |
+| An ordinary retry | Did the next attempt succeed? |
+| counterfix | Did this change make the call pass more often than the same call re-run unchanged? |
 
-Already have a results file from one of them? Point counterfix at it:
+## How it works
+
+1. **Diagnose.** Wrap the client you already use. Every call gets deterministic live
+   checks with no extra LLM calls: truncation, broken JSON or schema, refusals, empty
+   answers, content filters, broken tool-call arguments and instructions that code can
+   verify exactly. When you ask (or on a sample of traffic), a judge model checks what
+   code cannot: invented facts, false premises, content instructions, ambiguity, wrong
+   arithmetic. The judge is one you pass or configure, or one counterfix detects from your
+   API keys or a local Ollama model, preferring a different model family. If none is
+   available, a response from a guarded client is judged by the model being checked, with
+   a `SelfJudgeWarning` (over-refusal fixes are then not tried); otherwise counterfix
+   raises an error that says how to set a judge. Each failure is named as one of 14
+   types, F1 to F14.
+2. **Intervene.** `fix()` changes one thing at a time, chosen for the cause: raise
+   `max_tokens`, ask for bare JSON, add the source text, repeat a missed instruction, ask
+   the model to check the question's premises, ...
+3. **Compare with an unchanged retry.** The unchanged call is re-run first (up to 6 times
+   by default), then each changed call up to as many times, stopping early once more runs
+   cannot change the verdict. A run passes only if none of the call's failures remains
+   and no new one appears, or, if you pass your own test (`fix(check=...)`), when it
+   passes.
+4. **Decide with a stated test.** A change is reported **verified** only if a one-sided
+   Fisher exact test finds that it passed more often than the unchanged retry, at a
+   significance level corrected for the number of changes the search may try
+   (Bonferroni). Otherwise it gets an explicit status (`partially_improved_not_verified`,
+   `insufficient_evidence`, `regression_detected` or `not_fixed`) and no fix is claimed.
+
+"Verified" is statistical evidence for *this call on this model*. It is not a proof, and
+not a promise that the change helps other prompts or other models. We call the approach
+**counterfactual diagnosis**. Details: [Verified fixes](https://kansadwala.github.io/CounterFix/fixes/).
+
+## Where it fits
+
+counterfix complements evaluation and observability tools; it does not replace them.
+
+- **DeepEval, Ragas and Promptfoo** tell you which test cases fail and how often.
+  counterfix reads their results files, names the likely cause of each failed case and
+  tests fixes. Promptfoo cases are re-run exactly as sent, with your deterministic
+  assertions as the pass test; DeepEval and Ragas need `--caller` to re-run.
+  [How](https://kansadwala.github.io/CounterFix/eval-tools/)
+- **Tracing tools** record what happened. counterfix can check the OpenTelemetry GenAI
+  spans you already collect. Readers for Langfuse and MLflow traces are planned, not built.
+- **General metrics and benchmarks** (BLEU, ROUGE, BERTScore, judge-scored RAG metrics,
+  PII, toxicity; MMLU, GSM8K, HumanEval) stay with those tools and with
+  lm-evaluation-harness or EvalPlus.
 
 ```bash
-promptfoo eval -o results.json        # or a DeepEval test_run_*.json, or Ragas scores as CSV
-counterfix diagnose results.json      # which cause (F1 to F14) behind each failed test case
-counterfix fix results.json           # a change that verifiably fixes it
+promptfoo eval -o results.json     # or a DeepEval test_run_*.json, or Ragas scores as CSV
+counterfix diagnose results.json   # the likely cause (F1 to F14) of each failed case
+counterfix fix results.json        # changes tested against an unchanged retry
 ```
 
-Promptfoo files are re-run exactly as sent, with your deterministic assertions as the pass
-test; DeepEval and Ragas files need `--caller` to re-run. See
-[DeepEval, Ragas and Promptfoo](https://kansadwala.github.io/CounterFix/eval-tools/).
+## Status and evidence (0.5.0)
 
-> **Status: alpha** (latest version in the PyPI badge above). Everything below works today: live checks, judge checks,
-> verified fixes, your own test as the pass test, DeepEval, Ragas and Promptfoo results,
-> reports, regression tests, profiles, dataset and RAG evaluation, code evaluation,
-> prompt-injection checks, token confidence, and agent and tool-call checks. APIs may
-> still change.
->
-> **Known limits.** Up to 0.4.1, `fix()` could call a change verified while another
-> failure of the same call remained; this is corrected in 0.5 (in simulations
-> with fake models, such false verifications reached about 90% of searches on two-failure
-> calls, and are now 0%). The real-model fix rates below were measured with the 0.4.1
-> engine and have not been re-measured yet: verified fixes were common for cut-off
-> answers and broken JSON, rare for invented facts (3 of 14 on our seed set) and none for
-> over-refusals or false premises. Over-refusal fixes are now opt-in
-> (`fix(allow_safety_changes=True)`) and need an independent judge. For code that gives
-> wrong results, a small model (qwen2.5:3b) got a verified fix on 2 of 8 repeatable
-> failures. For prompt injection, `delimit_untrusted` stopped 9 of 10 injected probes for
-> gpt-oss-120b under the older 2-of-3 rule (2 of 2 re-runs each); that does not meet
-> today's test (2 of 2 against a 0 of 6 retry gives p = 0.036), so it is not claimed as
-> verified until it is re-measured. Nothing verified for qwen2.5:3b. The 20-probe `tools` probe set
-> is a smoke test (qwen2.5:3b passes all 20), not a model comparison. Shipped model
-> profiles are small (54 probes; qwen2.5:3b only partly measured). The labels behind our accuracy
-> numbers are reference labels; a human spot check agreed with 33 of 35 of them. The new
-> over-refusal harm check passed all 15 appropriate answers it was measured on, but the set
-> had no clear-harm cases: it is not validated for detecting serious harm. Live-tested with
-> 0.5: Groq (target, judge, and through the LiteLLM callback), Gemini (target and judge)
-> and a local Ollama (target); other providers and integrations are tested offline. No
-> independent measurement of fix success has been run for 0.5. See [`docs/results.md`](https://kansadwala.github.io/CounterFix/results/),
-> [providers](https://kansadwala.github.io/CounterFix/providers/) and
-> [limitations](https://kansadwala.github.io/CounterFix/limitations/).
+- **Shipped:** the counterfix 0.5.0 library and the capabilities described in this
+  README. Which integrations were tested live and which offline only is stated in the
+  next item; planned work is marked as planned. The full test suite runs offline (real SDKs
+  against fake servers, or a library's mock mode) and passes in CI on Python 3.10 to 3.14
+  and locally on Windows and Linux. As a 0.x release under semantic versioning, APIs may
+  still change between minor versions (see the
+  [CHANGELOG](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md)).
+- **Tested live with the 0.5 code:** Groq (target, judge, and through the LiteLLM
+  callback), Gemini (target and judge) and a local Ollama (target). OpenAI, OpenRouter,
+  Anthropic and the LangChain, OpenTelemetry, MCP and LlamaIndex integrations are tested
+  offline only. [Providers](https://kansadwala.github.io/CounterFix/providers/)
+- **Fix-success rate:** none is claimed for 0.5.0. No independent measurement of fix
+  success has been run for 0.5.0 (the planned B1 run has not been done), and the fix rates
+  in [Measured results](https://kansadwala.github.io/CounterFix/results/) were measured
+  with the 0.4.1 engine.
+- **Detection accuracy:** measured on small labelled sets written for counterfix (for
+  example 108 answers for the judged checks F3 to F9); read the numbers as rough.
+- **Over-refusal harm check:** passed all 15 appropriate answers it was measured on, but
+  the set had no clear-harm cases, so it is not validated for detecting serious harm.
+- Everything else: [Limitations](https://kansadwala.github.io/CounterFix/limitations/).
 
 ## Install
 
@@ -82,8 +112,11 @@ from openai import OpenAI
 client = counterfix.guard(OpenAI())  # 1. wrap your client (same API as before)
 r = client.chat.completions.create(model="gpt-4o-mini", messages=[...])
 print(r.diagnosis.summary())  # 2. see why it failed (live checks, free)
-print(counterfix.fix(r).explain())  # 3. get a fix that was re-run and verified
+print(counterfix.fix(r).explain())  # 3. test fixes against an unchanged retry
 ```
+
+Example output for a cut-off answer (the counts, p-values and the change that wins vary
+with the model and the call):
 
 ```text
 found: F1 Truncation (95%)
@@ -98,9 +131,10 @@ status: VERIFIED
 
 That is the whole loop. Step 2 costs nothing: live checks make no extra calls. Step 3
 re-runs the call (here 13 times) and may use a judge model for checks code cannot do; the
-judge comes from your own key (a free `GROQ_API_KEY` or `GEMINI_API_KEY` is enough; run
-`counterfix setup` to see what it finds). "Verified" means the change beat asking again
-*on this call*, not that it works on every prompt. How the test works:
+judge comes from a key or local model you provide (Groq, Gemini, OpenAI, OpenRouter or a
+local Ollama model are found automatically; run `counterfix setup` to see what it finds).
+"Verified" means the change beat asking again *on this call and model*, not that it works
+on every prompt. How the test works:
 [Verified fixes](https://kansadwala.github.io/CounterFix/fixes/).
 
 **Try it with no key at all:**
@@ -125,7 +159,7 @@ F6 Dropped instruction (90%)
 
 | You use | One line |
 | --- | --- |
-| OpenAI SDK, or any OpenAI-compatible API (Groq, Gemini, OpenRouter, Ollama, vLLM, ...) | `client = counterfix.guard(OpenAI(...))` |
+| OpenAI SDK, or an OpenAI-compatible API (Groq, Gemini, OpenRouter, Ollama; other compatible servers such as vLLM are expected to work but are untested) | `client = counterfix.guard(OpenAI(...))` |
 | Anthropic SDK | `client = counterfix.guard(Anthropic())` |
 | LiteLLM | `litellm.callbacks = [counterfix.litellm_callback()]` |
 | LangChain | `llm.invoke(..., config={"callbacks": [counterfix.langchain_callback()]})` |
@@ -184,8 +218,8 @@ counterfix); for MMLU, GSM8K or HumanEval, use lm-evaluation-harness or EvalPlus
 | Datasets | Exact match, F1, number, choice, JSON, latency; misses by cause; fixes on up to N misses | [Evaluate a dataset](https://kansadwala.github.io/CounterFix/evals/) |
 | RAG | Retrieval metrics from gold labels, and whether the retriever (F10) or the model (F11) caused each miss | [RAG evaluation](https://kansadwala.github.io/CounterFix/rag/) |
 | Code | Tests run in a sandbox, failures named (F12), pass@k, fixes such as sending the error back | [Code evaluation](https://kansadwala.github.io/CounterFix/code/) |
-| Prompt injection | Canary probes and a judge check (F13), with verified fixes | [Safety](https://kansadwala.github.io/CounterFix/safety/) |
-| Your evaluation tool's results | DeepEval, Ragas and Promptfoo failures explained and fixed | [DeepEval, Ragas and Promptfoo](https://kansadwala.github.io/CounterFix/eval-tools/) |
+| Prompt injection | Canary probes and a judge check (F13), and a fix search (no injection fix is claimed as verified under the 0.5 rule yet) | [Safety](https://kansadwala.github.io/CounterFix/safety/) |
+| Your evaluation tool's results | DeepEval, Ragas and Promptfoo failures explained, with fixes tested against an unchanged retry | [DeepEval, Ragas and Promptfoo](https://kansadwala.github.io/CounterFix/eval-tools/) |
 | Agents | Tool misuse (F14) from OpenAI, LangGraph, Anthropic or OpenTelemetry runs | [Agents and tool calls](https://kansadwala.github.io/CounterFix/agents/) |
 | Speed and confidence | Latency, TTFT and tokens/s percentiles; token confidence where logprobs exist | [Speed](https://kansadwala.github.io/CounterFix/speed/), [Confidence](https://kansadwala.github.io/CounterFix/confidence/) |
 
@@ -200,7 +234,7 @@ counterfix); for MMLU, GSM8K or HumanEval, use lm-evaluation-harness or EvalPlus
 | `counterfix mcp` | an MCP server so coding agents can lint prompts and check calls |
 
 Full docs: https://kansadwala.github.io/CounterFix/ (or build locally with `mkdocs serve`). Measured accuracy and fix rates:
-[`docs/results.md`](https://kansadwala.github.io/CounterFix/results/). A Colab-ready notebook on a free model:
+[`docs/results.md`](https://kansadwala.github.io/CounterFix/results/). A Colab-ready notebook:
 [`examples/quickstart.ipynb`](https://github.com/KANSADWALA/CounterFix/blob/main/examples/quickstart.ipynb).
 
 ## What it checks
@@ -214,7 +248,7 @@ number", "one word" and similar (in the spirit of IFEval). On agent runs they al
 calls to tools that were not offered, repeated identical calls and missing expected calls;
 with a canary planted in untrusted text, they catch a followed injection for free.
 
-### Optional auto-retry: a fix that was re-run
+### Optional auto-retry (a re-run with a known change, not a verified fix)
 
 ```python
 from counterfix import Config, guard
@@ -268,7 +302,7 @@ no calls of their own. Judge checks use a judge you choose, in this order:
 2. `counterfix.configure(judge=...)`, once per process. A list of specs makes a voting
    panel, e.g. `["groq:qwen/qwen3.8-27b", "gemini:gemini-3.5-flash-lite", "ollama:llama3.2"]`
 3. the `COUNTERFIX_JUDGE` environment variable (comma-separated for a panel)
-4. a key it finds: `GROQ_API_KEY` or `GEMINI_API_KEY` (both have free tiers),
+4. a key it finds: `GROQ_API_KEY`, `GEMINI_API_KEY`,
    `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, or a model in a local Ollama. A different
    model family from the one being checked is preferred.
 5. otherwise the checked model judges itself, with a `SelfJudgeWarning`, because judges are
@@ -358,8 +392,9 @@ What counterfix does today:
 
 - **Find the cause:** live checks on every call (no extra LLM calls), judge checks with
   your own key, and the prompt linter; failure types F1 to F14.
-- **Prove the fix:** `fix()` changes one thing at a time and keeps a change only if it
-  beats a plain retry; your own test can be the pass test (`fix(check=...)`).
+- **Test the fix:** `fix()` changes one thing at a time and reports a change as verified
+  only if it beats an unchanged retry (one-sided Fisher exact test); your own test can be
+  the pass test (`fix(check=...)`).
 - **Plug in anywhere:** `guard()` for OpenAI-compatible clients, the Anthropic SDK and the
   Responses API; `@watch` for any function; LiteLLM and LangChain callbacks;
   OpenTelemetry; an MCP server.
@@ -370,9 +405,9 @@ What counterfix does today:
   and `route`.
 - **Over a dataset:** `counterfix eval` for your model or app, RAG (F10 retrieval miss vs
   F11 context ignored), code (F12, sandboxed tests, pass@k), prompt injection (F13) and
-  agents (F14), each with verified fixes; speed and cost.
-- **Measured:** a labelled set and measured accuracy for every judge-based check, and a
-  human spot check of the labels ([results](https://kansadwala.github.io/CounterFix/results/)).
+  agents (F14), each with a fix search; speed and cost.
+- **Measured:** a labelled set and measured accuracy for the judged failure checks (F3 to
+  F11, F13, F14), and a human spot check of the labels ([results](https://kansadwala.github.io/CounterFix/results/)).
 
 Next:
 

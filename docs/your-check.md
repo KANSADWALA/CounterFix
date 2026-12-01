@@ -26,7 +26,8 @@ print(result.explain())
 | Is the change really better than retrying? | counterfix's statistics: it must beat a plain retry |
 
 So your tool keeps deciding what "good" means, and counterfix adds what your tool does not
-do: it finds the cause, tries one change at a time, and proves the change works.
+do: it finds the cause, tries one change at a time, and checks with a statistical test
+whether the change beats a plain retry on this call.
 
 ## What happens in each case
 

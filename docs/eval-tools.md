@@ -1,12 +1,12 @@
 # DeepEval, Ragas and Promptfoo
 
 Already testing with one of these? Keep doing so. Point counterfix at the results file
-your tool saves, and it explains each failure (which of F1 to F14 caused it) and searches
-for a fix that verifiably works:
+your tool saves, and it explains each failure (which of F1 to F14 caused it) and tests
+fixes against an unchanged retry:
 
 ```bash
 counterfix diagnose results.json          # why each failed test case failed
-counterfix fix results.json               # find and prove a fix for each
+counterfix fix results.json               # test fixes for each against an unchanged retry
 ```
 
 The tool is detected from the file (or say it: `--from promptfoo`, `--from deepeval`,

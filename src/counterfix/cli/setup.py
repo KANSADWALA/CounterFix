@@ -67,8 +67,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
         if not found:
             print("  no judge found. Without one, diagnose() lets the checked model judge")
             print("  itself (with a warning). For an independent judge:")
-            print("    GROQ_API_KEY    free at https://console.groq.com/keys")
-            print("    GEMINI_API_KEY  free at https://aistudio.google.com/apikey")
+            print("    GROQ_API_KEY    get a Groq API key at https://console.groq.com/keys")
+            print("    GEMINI_API_KEY  get a Gemini API key at https://aistudio.google.com/apikey")
             print("    or Ollama       https://ollama.com, then: ollama pull qwen2.5:7b")
     if not args.test:
         print("\nRun `counterfix setup --test` to send the judge one tiny question.")

@@ -59,6 +59,11 @@ no more), keeps whichever response is better, and records the attempt in
 `diagnosis.retries`. It never raises if the retry fails. Add your own per-model fixes with
 `RuleStore` and `FixRule`.
 
+Retry mode is not the statistical verification that `fix()` performs. By default it makes
+one retry (`max_extra_calls` allows more), and a response counts as better when the live
+checks find the failure gone or reduced in that single run, which can be luck. To test a
+change against an unchanged retry, use `counterfix.fix()` or `counterfix fix calls.jsonl`.
+
 ## OpenTelemetry
 
 ```python

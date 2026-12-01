@@ -1,4 +1,4 @@
-"""counterfix: find out why an LLM call failed, and prove the fix works.
+"""counterfix: find out why an LLM call failed, and test whether a fix beats an unchanged retry.
 
 The everyday API is the names in ``__all__``: wrap a client with :func:`guard` (or a
 function with :func:`watch`), read the :class:`Diagnosis` on each response, and call

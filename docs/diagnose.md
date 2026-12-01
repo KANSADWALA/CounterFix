@@ -45,7 +45,7 @@ counterfix never ships keys. The judge is chosen in this order:
 1. `counterfix.diagnose(x, judge="groq:qwen/qwen3.8-27b")`
 2. `counterfix.configure(judge=...)` once per process; a list of specs makes a voting panel
 3. the `COUNTERFIX_JUDGE` environment variable
-4. a key it finds: `GROQ_API_KEY`, `GEMINI_API_KEY` (both free), `OPENAI_API_KEY`,
+4. a key it finds: `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`,
    `OPENROUTER_API_KEY`, or a local Ollama model; another model family is preferred
 5. otherwise the checked model judges itself, with a `SelfJudgeWarning`
 

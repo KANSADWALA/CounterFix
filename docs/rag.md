@@ -20,9 +20,11 @@ Verified fixes (searched on 5 missed or flagged item(s))
   no verified fix                                1
 ```
 
-`gold_passage` verified means the answer passes once the right passage is in the context:
-the retriever is at fault, so improve retrieval (more passages, a rewritten query, hybrid
-search), not the prompt.
+`gold_passage` verified means that, on this call, the answer passed (by your check or the
+reference answer) clearly more often than an unchanged retry once the missing passage was
+added to the context. That is evidence the miss came from retrieval rather than the prompt,
+so improving retrieval (more passages, a rewritten query, hybrid search) is the place to
+start; it does not establish that the retriever is at fault in every case.
 
 ## Datasets
 
@@ -39,7 +41,7 @@ One row per question, the passages in rank order:
 | --- | --- |
 | `contexts` (or `context`, `chunks`, `retrieved`, `documents`, `passages`) | retrieved passages, strings or `{"id", "text"}`, best first |
 | `relevant` | gold labels: passage ids, passage texts, or `{id: grade}` |
-| `gold_passages` | gold passage texts that were not retrieved (lets the fix search prove a retrieval miss) |
+| `gold_passages` | gold passage texts that were not retrieved (lets the fix search test adding the missing passage, `gold_passage`, against an unchanged retry; it is scored by your check or the reference answer) |
 | `answer` | reference answer (for `contains` and the judge) |
 | `response` | a recorded answer: score your pipeline's output without calling a model |
 

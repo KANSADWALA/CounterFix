@@ -283,7 +283,7 @@ def fix(
             # still found and fixed by the live checks; say what was skipped.
             warnings.warn(
                 "counterfix: no judge found, so fix() used the live checks only (truncation, "
-                "format, instructions, ...). Set GROQ_API_KEY or GEMINI_API_KEY (free), or "
+                "format, instructions, ...). Set GROQ_API_KEY or GEMINI_API_KEY, or "
                 "call counterfix.configure(judge=...), to also check facts and premises.",
                 UserWarning,
                 stacklevel=2,
