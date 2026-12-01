@@ -8,8 +8,10 @@ evidence. Measured numbers and their dates are in [Measured results](results.md)
 * **The real-model fix rates are not re-measured with the 0.5 engine.** The fix rates in
   the README and [Measured results](results.md#verified-fixes) were measured with the 0.4.x
   engine (2026-11-12). 0.5 scores re-runs more strictly, so they may move. The rates for 0.5
-  in [Verified fixes](fixes.md) come from simulations with fake models. A live smoke test
-  (Groq, 2026-11-15) shows the engine works on a real model, not how often it fixes.
+  in [Verified fixes](fixes.md) come from simulations with fake models. Live runs (Groq,
+  2026-11-15; Gemini and local Ollama, 2026-12-01) show the engine verifying fixes on real
+  models, not how often it fixes. No independent measurement of fix success has been run
+  for 0.5.0.
 * **"Verified" is a statistical statement about re-runs**, not a proof: a change passed
   clearly more often than a plain retry (one-sided Fisher exact test, 5 % across the
   search). Re-runs are assumed independent: at temperature 0, or with cached replies, six
@@ -43,9 +45,10 @@ Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
 
 ## Providers and integrations
 
-* Live-tested with this release: Groq (target and judge) and Gemini (judge only). Everything
-  else, including Gemini as a target, Ollama, OpenAI, OpenRouter, Anthropic and the
-  LiteLLM / LangChain / OpenTelemetry / MCP integrations, is tested offline only. See
+* Live-tested with this release: Groq (target, judge, and through the LiteLLM callback),
+  Gemini (target and judge) and a local Ollama (target). OpenAI, OpenRouter, Anthropic and
+  the LangChain / OpenTelemetry / MCP / LlamaIndex integrations are tested offline only.
+  Each live run checks that the integration works, not how often fixes succeed. See
   [Providers](providers.md).
 * A daily-limit reply that names no daily quota (no structured quota id, no "per day" /
   "daily" / TPD / RPD) is treated as a per-minute limit and retried up to 6 times.
@@ -68,5 +71,5 @@ Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
 ## Platforms and CI
 
 * Tested locally on Windows (Python 3.10) and Linux (Python 3.11, 3.12 and 3.13). CI runs
-  Python 3.10 to 3.14 on the dev extras only: the LiteLLM, LangChain, MCP and OpenTelemetry tests run
-  locally, not in CI.
+  Python 3.10 to 3.14 with the dev and openai extras: the Anthropic, LiteLLM, LangChain,
+  MCP, OpenTelemetry and LlamaIndex tests skip there and run locally.

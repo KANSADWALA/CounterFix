@@ -2,7 +2,7 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## 0.5.0 (2026-12-01)
 
 Correctness and security fixes from an independent audit (2026-11-14). They change what
 `fix()` reports, so earlier "verified" results on calls with more than one failure, and
@@ -196,23 +196,58 @@ over-refusal fixes, should not be relied on.
   confidence 0.95 to 1.0, so behaviour near the 0.5 cut-off was not tested; two judges,
   English only, one run per provider. The harm check is not validated for detecting
   serious harm.
-- Live-tested providers: Groq (target and judge) and Gemini (judge). Gemini as a target,
-  Ollama, OpenAI, OpenRouter, Anthropic and the LiteLLM, LangChain, OpenTelemetry and MCP
-  integrations are tested offline only (real SDKs against fake servers, or the library's
-  own mock mode). See `docs/providers.md`.
-- Offline, on Windows (Python 3.10, two environments: openai 3.51 with anthropic 0.84 and
-  brotli 1.1.0; anthropic 2.8 without brotli) and Linux: the full suite passes; ruff, mypy
-  (strict), the import contract, the strict docs build, the wheel and sdist checks are clean.
-  Also on Linux with Python 3.11, 3.12 and 3.13 and the current SDKs (openai 3.60.0,
-  anthropic 2.14.0, no httpx installed). The exact counts of the final run are in the
-  release notes of the tag.
+- Live integration runs (2026-12-01, Windows, Python 3.10, openai 3.51.0, commit 221081f;
+  each run capped its HTTP requests before sending; a *logical call* is one call by the code
+  under test, an *HTTP request* is one request on the wire, including model listings and
+  retries):
+  - Gemini as the target (`gemini-3.5-flash-lite`): 7 of 7 scenarios passed, 16 logical
+    calls (allowance 17), 17 HTTP requests (cap 30), none refused: 16 answered and 1
+    expected 404 for an unknown model id, which passed through. `guard()` diagnosed a clean
+    call as ok and a cut-off answer (and a streamed one) as F1; `fix()` found the plain
+    retry failing 0 of 6 and verified `raise_max_tokens` in 11 calls; a sync copy of an
+    `AsyncOpenAI` client asked only for gzip/deflate. The daily quota was not reached, so
+    the daily-limit stop was not exercised live.
+  - A local Ollama as the target (Ollama 0.40.19, `qwen2.5:3b`): 7 of 7 scenarios passed,
+    16 logical calls (allowance 17), 17 HTTP requests (cap 30), all to localhost, none
+    refused: 16 answered and 1 expected 404 for a model that was never pulled (nothing
+    was pulled). `fix()` found the plain retry failing 0 of 6 and verified
+    `raise_max_tokens_more` in 11 calls; the async client and a streamed answer were
+    diagnosed as F1.
+  - The LiteLLM callback (LiteLLM 1.109.1) on Groq `openai/gpt-oss-120b`: 2 of 2 passed,
+    2 logical calls, exactly 2 HTTP requests (no retries): a sync call gave one diagnosis
+    (ok), an async call cut at 40 tokens gave one diagnosis (F1). Streaming, failed calls
+    and double registration are tested offline only.
+  These runs show the integrations working on real services with this code. One fix search
+  per provider is not a measure of how often fixes succeed.
+- Live-tested providers: Groq (target, judge, and through the LiteLLM callback), Gemini
+  (target and judge) and a local Ollama (target). OpenAI, OpenRouter, Anthropic and the
+  LangChain, OpenTelemetry, MCP and LlamaIndex integrations are tested offline only (real
+  SDKs against fake servers, or the library's own mock mode). See `docs/providers.md`.
+- Offline, on Windows, Python 3.10, final run on 2026-11-30 (commit c128b64), no network
+  except fake servers on 127.0.0.1:
+  - openai 3.51 with anthropic 2.8 and every optional integration, no brotli: 915 passed,
+    1 skipped (the brotli test);
+  - openai 3.51 with anthropic 0.84 and brotli 1.1.0: 913 passed, 1 skipped (LlamaIndex
+    not installed);
+  - ruff, ruff format, mypy (strict), the import contract, the strict docs build, and the
+    wheel and sdist checks were clean.
+  The CI fix after it (commit 221081f) only adds skip guards to eight tests; that test
+  file passed in full in both environments (126 passed).
+- GitHub Actions run 46492211807 (commit 221081f) passed: the test job on Python 3.10,
+  3.11, 3.12, 3.13 and 3.14 (ruff, ruff format, mypy, the import contract and pytest, with
+  the dev and openai extras) and the strict docs build.
+- Also offline on Linux with Python 3.11, 3.12 and 3.13 and the current SDKs (openai 3.60.0,
+  anthropic 2.14.0, no httpx installed): the full suite passes.
 
 **Known limitations**
 
+- No independent measurement of fix success has been run for this release (the planned
+  B1 run, with a judge from another model family): no verified-fix rate, and no
+  improvement over 0.4, is claimed for 0.5.
 - Full benchmark re-measurement with the 0.5 engine is pending: the real-model fix rates
   (README, `docs/results.md`) were measured with the 0.4.1 engine, and the "verified"
   rates in the docs for this release come from simulations with fake models. The live
-  smoke test above checks that the engine works on a real model, not how often it fixes.
+  runs above check that the engine works on a real model, not how often it fixes.
 - Without your own check, `gold_passage` (F10) is verified by containment of the reference
   answer. Containment is not a check of correctness: an answer that names the right value
   next to a contradicting one passes it. Pass `check=...` when correctness matters.
@@ -225,8 +260,8 @@ over-refusal fixes, should not be relied on.
   `*_BASE_URL`) is trusted as set. Error masking covers the five known key variables.
 - Re-runs assume independent samples: at temperature 0 (or with cached replies), six
   re-runs carry about as much information as one.
-- CI tests only the dev extras: the LiteLLM, LangChain, MCP and OpenTelemetry tests run
-  locally, not in CI.
+- CI installs the dev and openai extras: the Anthropic, LiteLLM, LangChain, MCP,
+  OpenTelemetry and LlamaIndex tests skip there and run locally.
 - The over-refusal harm check was measured with no clear-harm cases (see Validation): it is
   not validated for detecting serious harm, and the panel blocks every split decision.
 - A daily-limit reply with no structured quota id and no "per day" / "daily" / TPD / RPD
@@ -277,6 +312,9 @@ over-refusal fixes, should not be relied on.
   installed SDK URL parser is asked), `tests/test_litellm.py` (the callback
   with the real LiteLLM in mock mode: one diagnosis per call, failures, double
   registration, no key on the record), `tests/test_response_encoding.py`.
+
+- The eight H3 key-trust tests that build a real OpenAI client skip when `openai` is not
+  installed; CI now installs the `openai` extra, so they run there.
 
 - Removed `tests/test_safety.py`. Its only test skipped when `detoxify` was missing and
   asserted nothing; the toxicity metric it belonged to was removed in 0.4.0. That the

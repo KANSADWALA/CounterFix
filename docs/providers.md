@@ -7,21 +7,22 @@ takes a client you made yourself.
 
 **Tested live** below means a real request to the provider with this release's code as it
 stood on the date given (the 2026-11-15 runs predate the Gemini daily-quota fix of
-2026-11-30, which no live run has exercised yet). **Offline** means the real SDK against a fake server on 127.0.0.1 (or a library's
+2026-11-30; the 2026-12-01 runs include it, but none reached a daily quota, so the
+daily-limit stop has not been exercised live). **Offline** means the real SDK against a fake server on 127.0.0.1 (or a library's
 own mock mode), with no network. Offline tests show that counterfix handles a provider's
 replies and errors as they are documented or were observed; they do not show that the
 provider behaves that way today.
 
 | Provider / integration | As a target model (guard, diagnose, fix) | As a judge | Tested live with 0.5 code |
 |---|---|---|---|
-| Groq | yes | yes (default `qwen/qwen3.8-27b`) | **yes**: smoke test 2026-11-15 (gpt-oss-120b target, 8/8 checks, 19 requests); harm-check judge run 2026-11-15 (30 requests) |
-| Gemini | yes | yes (default `gemini-3.5-flash-lite`) | **as a judge only**: harm-check run 2026-11-15 (30 requests). As a target: offline only (a 7-scenario dry run against a fake); the live target run is pending |
-| Ollama (local) | yes | yes | **no**: offline only (`tests/test_ollama.py` and a 7-scenario dry run against a fake). Ollama was used live with 0.1-0.4 code for the benchmarks in [Measured results](results.md) |
+| Groq | yes | yes (default `qwen/qwen3.8-27b`) | **yes**: smoke test 2026-11-15 (gpt-oss-120b target, 8/8 checks, 19 requests); harm-check judge run 2026-11-15 (30 requests); through the LiteLLM callback 2026-12-01 (2 requests) |
+| Gemini | yes | yes (default `gemini-3.5-flash-lite`) | **yes**: as a target 2026-12-01 (`gemini-3.5-flash-lite`, 7/7 scenarios: guard, F1, `fix()` verified, a sync copy of an async client, a 404, streaming; 16 logical calls, 17 HTTP requests); as a judge, harm-check run 2026-11-15 (30 requests) |
+| Ollama (local) | yes | yes | **yes**: as a target 2026-12-01 (Ollama 0.40.19, `qwen2.5:3b`, 7/7 scenarios: guard sync, async and streamed, F1, `fix()` verified, a never-pulled model's 404; 16 logical calls, 17 HTTP requests to localhost). Not live as a judge. Ollama was used live with 0.1-0.4 code for the benchmarks in [Measured results](results.md) |
 | OpenAI | yes | yes | **no**: offline only |
 | OpenRouter | yes | yes | **no**: offline only |
 | Anthropic (`anthropic:` spec, `guard(Anthropic())`) | yes | yes | **no**: offline only, with the real `anthropic` SDK (0.84 and 2.8) |
 | Any `MODEL@http(s)://host/v1` | yes | yes | **no**: offline only |
-| LiteLLM callback | observes LiteLLM calls | n/a | **no**: offline with the real LiteLLM 1.109.1 (`mock_response`, no network); the live 2-call run is pending |
+| LiteLLM callback | observes LiteLLM calls | n/a | **yes**: 2026-12-01, LiteLLM 1.109.1 to Groq `openai/gpt-oss-120b`, one sync and one async call, one diagnosis each (2 requests). Streaming, failed calls and double registration: offline only, with the real LiteLLM (`mock_response`, no network) |
 | LangChain callback, OpenTelemetry, MCP server, LlamaIndex | observe or export | n/a | **no**: offline with the real libraries |
 
 ## Rate limits and daily quotas

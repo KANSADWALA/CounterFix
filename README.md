@@ -56,8 +56,9 @@ test; DeepEval and Ragas files need `--caller` to re-run. See
 > numbers are reference labels; a human spot check agreed with 33 of 35 of them. The new
 > over-refusal harm check passed all 15 appropriate answers it was measured on, but the set
 > had no clear-harm cases: it is not validated for detecting serious harm. Live-tested with
-> 0.5: Groq (target and judge) and Gemini (judge); other providers and integrations are
-> tested offline. See [`docs/results.md`](https://kansadwala.github.io/CounterFix/results/),
+> 0.5: Groq (target, judge, and through the LiteLLM callback), Gemini (target and judge)
+> and a local Ollama (target); other providers and integrations are tested offline. No
+> independent measurement of fix success has been run for 0.5. See [`docs/results.md`](https://kansadwala.github.io/CounterFix/results/),
 > [providers](https://kansadwala.github.io/CounterFix/providers/) and
 > [limitations](https://kansadwala.github.io/CounterFix/limitations/).
 
