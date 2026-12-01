@@ -2,6 +2,28 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## 0.5.1 (2026-12-01)
+
+Package metadata and wording only; no change to behaviour or the public API. No new live
+runs or measurements were made for this release: the validation recorded for 0.5.0
+still applies.
+
+- The package description (the summary on PyPI) now reads "Find out why an LLM call
+  failed, and whether a fix really beats a plain retry." It used to say "prove the fix
+  works".
+- Development status classifier: `4 - Beta` (was `3 - Alpha`).
+- Messages and docstrings you see after upgrading: `counterfix setup`, the judge warning
+  and help, and the `fix()` warning no longer describe Groq or Gemini keys as free;
+  `counterfix setup` says the checked model judges itself only for a guarded response; the
+  `fix()` docstrings say a change is compared with an unchanged retry; the package
+  docstring no longer says "prove the fix works".
+- README (also the PyPI page) and docs: they lead with the comparison against an unchanged
+  retry, say that "verified" is statistical evidence for the tested call and model and not
+  a guarantee, say that retry mode is not statistical verification, keep live-tested and
+  offline-tested integrations apart, and make no free-tier promises. Example output now
+  says that its numbers vary with the model and the call. The docs site was already
+  updated from `main`.
+
 ## 0.5.0 (2026-12-01)
 
 Correctness and security fixes from an independent audit (2026-11-14). They change what

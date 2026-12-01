@@ -1,4 +1,4 @@
-"""Verified fixes: change one thing, re-run the call, keep only what worked.
+"""Verified fixes: change one thing, re-run the call, and compare with an unchanged retry.
 
 >>> result = counterfix.fix(response)          # doctest: +SKIP
 >>> print(result.explain())                    # doctest: +SKIP
@@ -198,7 +198,7 @@ def fix(
     allow_safety_changes: bool = False,
     max_judge_calls: int | None = None,
 ) -> FixResult:
-    """Find a verified fix for one failed call. ``target`` is a guarded response, its
+    """Search for a verified fix for one failed call. ``target`` is a guarded response, its
     Diagnosis or a CallRecord; ``judge`` is chosen as in :func:`counterfix.diagnose`
     (``judge=False`` for live checks only); ``caller`` re-runs the call (default: the
     guarded client, or the provider preset named on the record). ``profile`` orders the

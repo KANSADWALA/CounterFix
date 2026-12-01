@@ -65,8 +65,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
         for n, (spec, why) in enumerate(found):
             print(f"  {'will use' if n == 0 else 'also can'} {spec}  ({why})")
         if not found:
-            print("  no judge found. Without one, diagnose() lets the checked model judge")
-            print("  itself (with a warning). For an independent judge:")
+            print("  no judge found. Without one, diagnose() on a guarded response lets the")
+            print("  checked model judge itself (with a warning). For an independent judge:")
             print("    GROQ_API_KEY    get a Groq API key at https://console.groq.com/keys")
             print("    GEMINI_API_KEY  get a Gemini API key at https://aistudio.google.com/apikey")
             print("    or Ollama       https://ollama.com, then: ollama pull qwen2.5:7b")

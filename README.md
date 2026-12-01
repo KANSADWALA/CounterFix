@@ -71,7 +71,7 @@ counterfix fix results.json        # changes tested against an unchanged retry
 
 ## Status and evidence (0.5.0)
 
-- **Shipped:** the counterfix 0.5.0 library and the capabilities described in this
+- **Shipped:** the counterfix 0.5 library and the capabilities described in this
   README. Which integrations were tested live and which offline only is stated in the
   next item; planned work is marked as planned. The full test suite runs offline (real SDKs
   against fake servers, or a library's mock mode) and passes in CI on Python 3.10 to 3.14
