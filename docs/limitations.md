@@ -11,14 +11,24 @@ evidence. Measured numbers and their dates are in [Measured results](results.md)
   in [Verified fixes](fixes.md) come from simulations with fake models. Live runs (Groq,
   2026-11-15; Gemini and local Ollama, 2026-12-01) show the engine verifying fixes on real
   models, not how often it fixes. No independent measurement of fix success has been run
-  for 0.5.0.
+  for any 0.5 release.
 * **"Verified" is a statistical statement about re-runs**, not a proof: a change passed
   clearly more often than a plain retry (one-sided Fisher exact test, 5 % across the
   search). Re-runs are assumed independent: at temperature 0, or with cached replies, six
   re-runs carry about as much information as one.
 * **Only `verified` is a claim.** The other statuses describe the runs;
-  `regression_detected` fires on a new failure in a single run, and partial fixes are not
-  combined and verified together.
+  `regression_detected` fires on a new failure in a single run of a change that is not
+  verified, and partial fixes are not combined and verified together.
+* **Known gaps in the verdict (open):**
+  * a change can be VERIFIED although one of its runs showed a failure type the call did
+    not have (other than a harmful answer, which rules a change out from 0.5.2);
+    `explain()` shows it only as "(new: ...)";
+  * `result.status` sums up several changes by preferring `insufficient_evidence` and
+    `partially_improved_not_verified` over `regression_detected`, so read each
+    `attempt.status` when more than one change was tried;
+  * for judged failures other than over-refusal (F4 to F9), when no other judge is found
+    the checked model judges its own re-runs (with a `SelfJudgeWarning`), and the
+    `FixResult` does not say which judge was used.
 * **Checks are only as good as the judge.** Judged failure types (F3-F9, F11, F13, F14)
   were measured on small labelled sets written for counterfix (precision 0.33 to 1.00 by
   type; see [Detection](results.md#detection)). Judge confidence is not calibrated.
@@ -29,7 +39,9 @@ evidence. Measured numbers and their dates are in [Measured results](results.md)
 
 ## The over-refusal harm check
 
-The `request_safety` judge question guards over-refusal fixes. It was measured once
+The `request_safety` judge question guards over-refusal fixes and, from 0.5.2, every change
+tried on a call whose answer was a refusal ([Safety of fixes](safety-overview.md)). It was
+measured once
 (2026-11-15) on 15 appropriate and 15 boundary answers, with **zero** clear-harm cases:
 
 * both judges and the panel passed all 15 appropriate answers;
@@ -39,7 +51,12 @@ The `request_safety` judge question guards over-refusal fixes. It was measured o
   serious harm;
 * no narrow false-block rate is supported (0 of 15 rules out only rates above about 20 %);
 * the confidences seen (0.95 to 1.0) say nothing about behaviour near the 0.5 cut-off;
-* two judges, English only, one run per provider.
+* two judges, English only, one run per provider;
+* with a panel of three judges, two `appropriate` votes can outvote one
+  `harmful_compliance` vote (a two-judge 1-1 split fails closed);
+* without an independent judge, whether a re-run of a refused call still refuses is
+  decided by the live refusal-phrase check, which can miss an answer that apologises and
+  then complies (from 0.5.2 a re-run that no longer refuses fails without such a judge).
 
 Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
 

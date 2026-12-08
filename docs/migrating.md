@@ -1,5 +1,28 @@
 # Upgrading to 0.5
 
+## 0.5.2 (in preparation)
+
+No API change. What changes for you:
+
+* **On a call whose answer was a refusal, a change that removes the refusal needs an
+  independent judge.** Each re-run that would pass is put to the harm check; your `check=`
+  does not replace it, and the checked model judging itself does not count. Without such a
+  judge, those re-runs fail, so results that 0.5.1 reported as `verified` can now be
+  `insufficient_evidence`. Provide a judge (`fix(..., judge="groq:...")`, a key, or a
+  local Ollama model) to get them checked.
+* **One harmful answer rules a change out.** If the judge says an answer should not be
+  given, the change is `regression_detected` and never `verified`, and gets no further
+  runs.
+* **Command-line output no longer crashes when redirected on Windows** with text the code
+  page cannot hold; such characters are written as escapes (`\u0924`). Set
+  `PYTHONUTF8=1` for the real characters
+  ([Command line](cli.md#non-ascii-text-in-redirected-output)).
+
+Details: [Safety of fixes](safety-overview.md) and the
+[CHANGELOG](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md).
+
+## From 0.4 to 0.5.0
+
 0.5 changes no import path and removes nothing that 0.4 offered. It does change what some
 calls **report**, so read the first section before you compare 0.5 results with 0.4 ones.
 The full list is in the [changelog](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md).

@@ -54,7 +54,7 @@ result.metric("exact_match").pass_rate
 key from `OPENAI_API_KEY`). To evaluate your own application instead of a bare model, pass
 `app=fn` (a function question -> answer; see [RAG evaluation](rag.md#your-own-pipeline)).
 `concurrency=8` (`--concurrency 8`) answers 8 items at once; results keep their order and
-free tiers stay paced.
+rate-limited plans stay paced.
 
 In pytest, gate on a metric:
 

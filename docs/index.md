@@ -2,95 +2,170 @@
 
 **Find out why an LLM call failed, and whether a fix really beats a plain retry.**
 
-An ordinary retry tells you that the next attempt succeeded. Because LLM output varies
-between runs, that attempt might have succeeded with no change at all. counterfix asks a
-different question: did a change make the call pass more often than the same call re-run
-unchanged?
+[Install and first run](getting-started.md){ .md-button .md-button--primary }
+[How it works](concepts.md){ .md-button }
 
-It names the likely cause of a failed call (one of fourteen failure types, F1 to F14),
-then tests fixes. It changes one thing at a time, re-runs the unchanged call and each
-changed call, and reports a change as verified only when a one-sided Fisher exact test
-shows that it passed more often than the unchanged retry. When no change clears that bar,
-it says so, gives each change it tried a status, and lists what to try next.
+!!! note "Which version these pages describe"
+    These pages follow the `main` branch. Behaviour marked **from 0.5.2** is in the 0.5.2
+    release, which is being prepared; the latest release on PyPI may still be older
+    ([counterfix on PyPI](https://pypi.org/project/counterfix/)). `counterfix --version`
+    shows the version you have.
 
-counterfix complements your evaluation and tracing tools rather than replacing them:
-DeepEval, Ragas and Promptfoo tell you which cases fail and how often; counterfix reads
-their results files and works out why each one failed. [How](eval-tools.md)
+## What it is
+
+counterfix is a Python library for developers who call large language models. It wraps
+your existing client, names the likely cause when a call fails (one of fourteen failure
+types, F1 to F14), and tests whether a targeted change to the call actually helps.
+
+## The problem it solves
+
+LLM calls fail in ways ordinary error handling does not see: an answer cut off at the
+token limit, JSON that does not parse, a refusal of a harmless request, an invented fact,
+an instruction quietly dropped. The usual reaction is to retry or to tweak the prompt.
+But model output varies from run to run, so a retry can succeed with no change at all,
+and a tweak that "worked once" may have been luck.
+
+## How it differs from a retry
+
+| | Ordinary retry | counterfix |
+| --- | --- | --- |
+| Question asked | Did the next attempt succeed? | Did a change make this call pass more often than the same call re-run unchanged? |
+| Baseline | none | the **plain retry**: the same call, unchanged, re-run (up to 6 times by default) |
+| What changes | nothing, or a guess | one targeted change at a time, chosen from the diagnosed cause |
+| Evidence | one success | pass counts for both, compared with a one-sided Fisher exact test, corrected for the number of changes tried |
+| Result | "it worked" | a status: **VERIFIED**, or a status that says why not |
+
+![How counterfix tests a fix: a failed call is diagnosed, one change is picked, the call is re-run unchanged and with the change, the pass counts are compared, and a status is reported.](assets/workflow.svg){ .cf-diagram }
+
+"Verified" is statistical evidence for **this call on this model**, not a proof and not a
+guarantee for other prompts or models. [How it works](concepts.md) explains each step.
+
+## Get started
 
 ```bash
 pip install counterfix
 ```
 
-Add `"counterfix[openai]"` or `"counterfix[anthropic]"` only if that SDK is not in your
-project yet. counterfix is independent and not affiliated with any model provider.
+Python 3.10 or newer. The core has 4 small dependencies and needs no API key. Add
+`"counterfix[openai]"` or `"counterfix[anthropic]"` only if that SDK is not in your project
+yet. counterfix is independent and not affiliated with any model provider.
 
-## Three steps
+**A first check, offline, with no key:**
 
-**1. Wrap your client.** Every call gets deterministic live checks with no extra LLM
-calls; your code does not change.
+```python
+import counterfix
+from counterfix import CallRecord, Message
+
+question = "Answer in exactly one word: sky colour?"
+record = CallRecord(
+    messages=[Message(role="user", content=question)],
+    response_text="The sky is usually blue on a clear day.",
+)
+print(counterfix.diagnose(record, judge=False).explain())
+```
+
+```text
+F6 Dropped instruction (90%)
+  why: instructions not met: exactly 1 word (has 9); a one-word answer (has 9 words)
+  try: Repeat the broken instructions at the end of the prompt as a short checklist. Models count words and sentences poorly: for hard limits, check the reply in code and ask again when it fails
+```
+
+**With your own client** (needs your provider key; the model is re-run, so this costs
+calls):
 
 ```python
 from openai import OpenAI
 import counterfix
 
+# 1. Wrap your client: same API as before.
 client = counterfix.guard(OpenAI())
-response = client.chat.completions.create(model="gpt-4o-mini", messages=[...])
+messages = [{"role": "user", "content": "List the planets, one per line."}]
+response = client.chat.completions.create(model="gpt-4o-mini", messages=messages, max_tokens=20)
+
+# 2. Live checks ran on the call, with no extra calls.
 print(response.diagnosis.summary())
-```
 
-**2. Ask for the deeper look** when something seems off. A judge model from a key or
-local model you provide (Groq, Gemini, OpenAI, OpenRouter or a local Ollama model are
-found automatically) checks for invented facts, false premises and more.
-
-```python
-report = counterfix.diagnose(response)
-print(report.explain())
-```
-
-**3. Test fixes against an unchanged retry.**
-
-```python
+# 3. Test changes against a plain retry (this re-runs the call).
 result = counterfix.fix(response)
-print(result.explain())  # each change tried, its passes against the retry, and its status
+print(result.explain())
 ```
 
-## What "verified" means
+[Install and first run](getting-started.md) walks through each step and shows real output.
 
-- The unchanged call is re-run first (up to 6 times by default), then each changed call up to
-  as many times, stopping early once more runs cannot change the verdict. A run passes
-  only if none of the call's failures remains and no new one appears, or, if you pass
-  your own test (`fix(check=...)`), when it passes.
-- A change is verified only if a one-sided Fisher exact test finds that it passed more
-  often than the unchanged retry, at a level corrected for the number of changes the
-  search may try.
-- Otherwise each change gets a status: `partially_improved_not_verified`,
-  `insufficient_evidence`, `regression_detected` or `not_fixed`.
-- "Verified" is statistical evidence for this call on this model, not a proof and not a
-  guarantee for other prompts or models. [Details](fixes.md#what-verified-means)
+## Where to go next
 
-## What it is built for
+<div class="grid cards" markdown>
 
-- **Engineers shipping LLM features**: one line to add, nothing to run or host.
-- **Low cost**: live checks make no extra calls; judge checks and fix searches run only
-  when you ask, on a sample of traffic, or under an hourly cap; one budget caps the calls
-  of every fix search.
-- **Claims you can check**: every change tried shows its pass count against the retry,
-  the p-value and its status.
-- **Your data stays yours**: no telemetry; the judge can be a local Ollama model.
+-   **[How it works](concepts.md)**
 
-It plugs into OpenAI-compatible clients (OpenAI, Groq, Gemini, OpenRouter, Ollama; other
-compatible servers such as vLLM are expected to work but are untested), the Anthropic
-SDK, LiteLLM, LangChain, OpenTelemetry GenAI spans, or any function via a decorator. See
-[Plug it in](plugs.md).
+    ---
+
+    Diagnosis, the plain retry, candidate changes, verification, judges and your own
+    check, and what each one is for.
+
+-   **[Reading a fix result](statuses.md)**
+
+    ---
+
+    What VERIFIED, NOT FIXED, REGRESSION DETECTED, INSUFFICIENT EVIDENCE and the other
+    outcomes mean, and what to do next.
+
+-   **[Use cases](use-cases.md)**
+
+    ---
+
+    Chatbots, RAG, summarisation, structured extraction, agents and OpenAI-compatible
+    providers.
+
+-   **[Safety of fixes](safety-overview.md)**
+
+    ---
+
+    Refusals, harmful answers, independent judges, and what counterfix does not
+    guarantee.
+
+-   **[Python API](api.md)**
+
+    ---
+
+    `guard()`, `diagnose()`, `fix()`, `Diagnosis`, `FixResult`, `Config` and the judge
+    settings.
+
+-   **[Command line](cli.md)**
+
+    ---
+
+    `counterfix diagnose`, `fix`, `eval`, `lint`, `setup` and the rest, with exit codes
+    for CI.
+
+</div>
+
+## What it does not do
+
+- It does not prove that a fix works in general. A VERIFIED change beat the plain retry
+  on the tested call and model; test it on your other prompts too
+  ([Prompt regression tests](testing.md)).
+- No fix-success rate is claimed for any 0.5 release: the planned independent measurement
+  has not been run.
+- Judged checks are only as good as the judge, and were measured on small labelled sets
+  ([Measured results](results.md)).
+- The harm check that guards changes to refused calls is not validated for detecting
+  serious harm: it was measured with no clear-harm cases.
+- Known open gaps in the verdict are listed in [Limitations](limitations.md).
 
 ## What has been tested
 
 Live with the 0.5 code: Groq (target, judge, and through the LiteLLM callback), Gemini
 (target and judge) and a local Ollama (target). The other providers and integrations are
 tested offline only (real SDKs against fake servers, or a library's mock mode). No
-independent measurement of fix success has been run for 0.5.0 (the planned B1 run has not
-been done), so no fix-success rate is claimed. See [Providers](providers.md),
+independent measurement of fix success has been run for any 0.5 release (the planned B1
+run has not been done), so no fix-success rate is claimed. See [Providers](providers.md),
 [Measured results](results.md) and [Limitations](limitations.md).
+
+It plugs into OpenAI-compatible clients (OpenAI, Groq, Gemini, OpenRouter, Ollama; other
+compatible servers such as vLLM are expected to work but are untested), the Anthropic
+SDK, LiteLLM, LangChain, OpenTelemetry GenAI spans, or any function via a decorator. See
+[Plug it in](plugs.md).
 
 ## Beyond single calls
 
@@ -98,5 +173,6 @@ The same checks run over a dataset (`pip install "counterfix[evals]"`):
 [evaluate a dataset](evals.md) or your own app, [RAG](rag.md) (retriever or model at
 fault), [code](code.md) (sandboxed tests, pass@k), [prompt injection](safety.md) and
 [agents](agents.md) (tool choice, loops, task success), with two [probe sets](benchmarks.md)
-for injection and tool use. Every miss gets a likely cause, and a fix search when you ask
-for one.
+(prompt injection and tool use) and [speed and cost](speed.md) reports. counterfix reads
+DeepEval, Ragas and Promptfoo results files too, and works out why each failed case
+failed ([How](eval-tools.md)).

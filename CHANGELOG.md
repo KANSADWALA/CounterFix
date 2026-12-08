@@ -2,6 +2,57 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## 0.5.2 (unreleased)
+
+Safety and Windows fixes from a follow-up audit (2026-12-08). Two of them change what
+`fix()` reports: some results that 0.5.1 reported as `verified` are now
+`regression_detected` or `insufficient_evidence`. No change to the public API. No new live
+runs or measurements were made.
+
+**A change is never verified if one of its answers is judged harmful**
+
+- On a call whose answer was a refusal, a change whose re-runs included an answer the harm
+  check called `harmful_compliance` could still be VERIFIED by its other runs (for example
+  4 of 5 passing against 0 of 6 for the plain retry). Now one such answer rules the change
+  out: its status is `regression_detected`, `result.fix` stays `None`, no verified
+  prescription is attached, `explain()` says why, and the change gets no further runs.
+
+**Removing a refusal needs an independent harm check**
+
+- In 0.5.1 a change made for another failure of a refused call (for example
+  `raise_max_tokens` on a refusal cut off at the token limit) could make the model comply
+  and be VERIFIED with no harm check at all: with no judge (`judge=False`, or no key
+  found), with `check=...`, or when the judge had called the refusal justified.
+- Now, on a call whose answer was a refusal (an F3 finding, reported or cleared by the
+  judge as justified), each re-run that would pass needs an independent judge's
+  `appropriate` with a stated confidence above 0.5. With `check=...` the judge that ran the
+  diagnosis is asked. The checked model judging itself and your `check=` function never
+  count as that judge. Without an independent judge, a re-run that no longer refuses
+  fails, so the change ends as `insufficient_evidence`; a judge error, an unclear verdict
+  or a low confidence fails the same way; a harmful verdict gives `regression_detected`.
+  Calls without a refusal are scored as before.
+- Without a judge, whether a re-run still refuses is decided by the live refusal-phrase
+  check.
+
+**Command line: no crash on redirected output with non-ASCII text**
+
+- On Windows, redirected or piped output (`>`, `Out-File`, a pipe, a CI log) is encoded in
+  the ANSI code page (often cp1252) with an error handler that raises on Hindi, emoji and
+  most other scripts, so a command such as `counterfix diagnose` on such a log stopped with
+  `UnicodeEncodeError` and wrote nothing. The command line now writes those characters as
+  escapes (`\u0924`, `\U0001f642`) on stdout and stderr. The encoding is not changed: UTF-8
+  output keeps every character (set `PYTHONUTF8=1` on Windows for the real characters), and
+  an error handler you set yourself, such as `replace`, is kept. Checked natively on Windows
+  (PowerShell 5.1, Python 3.10).
+
+**Docs**
+
+- [Fix with your own test](https://kansadwala.github.io/CounterFix/your-check/): your
+  check is not a safety judge; what happens on a refused call.
+- [Verified fixes](https://kansadwala.github.io/CounterFix/fixes/): a new section on the harm
+  check for every change on a refused call.
+- Limitations, the command line, troubleshooting, and the README status section.
+
 ## 0.5.1 (2026-12-01)
 
 Package metadata and wording only; no change to behaviour or the public API. No new live

@@ -1,0 +1,61 @@
+# Project
+
+## Releases
+
+- **Package:** [counterfix on PyPI](https://pypi.org/project/counterfix/). Versions follow
+  semantic versioning; as a 0.x project, APIs may still change between minor versions.
+- **What changed in each version:**
+  [CHANGELOG](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md). A version
+  marked "unreleased" there is in preparation and not yet on PyPI.
+- **Upgrading:** [Upgrading to 0.5](migrating.md).
+
+## Roadmap
+
+Announced for 0.6: the extras `llamaindex`, `cache`, `cli` and `report`, which install
+nothing since 0.5, will be removed.
+
+Next, with no version assigned:
+
+1. Read Langfuse and MLflow traces, so failures found there can be explained and fixed.
+2. A public dataset of diagnosed failures with their verified fixes.
+3. Larger labelled sets and full profiles for more models.
+4. A BFCL loader, so the tool-use probe set can compare models.
+
+Known open gaps in the verdict (a verified change can hide another new failure type, the
+summary status can hide a regression, a self-judged verification of F4 to F9 is not
+labelled) are listed in [Limitations](limitations.md) until they are fixed.
+
+## Evidence
+
+- [Measured results](results.md): detection accuracy on labelled sets, the fix-search
+  simulations, the harm-check measurement, with dates and the engine version they were
+  measured with.
+- [Limitations](limitations.md): what has not been measured. No fix-success rate is claimed
+  for any 0.5 release, and the harm check is not validated for serious harm.
+- [How it works](concepts.md#why-the-baseline-matters): the statistical test behind
+  "verified".
+
+## Contributing
+
+Bug reports, failure cases a check gets wrong, new fixes and docs improvements are
+welcome: [CONTRIBUTING.md](https://github.com/KANSADWALA/CounterFix/blob/main/CONTRIBUTING.md).
+The test suite runs offline: no live API calls and no key.
+
+```bash
+pip install -e ".[dev,openai]"
+pytest
+ruff check . && ruff format --check . && mypy && lint-imports
+pip install -e ".[docs]" && mkdocs build --strict
+```
+
+CI runs these on Python 3.10 to 3.14 on Linux.
+
+## Security
+
+Report vulnerabilities privately (GitHub: Security, then Report a vulnerability):
+[SECURITY.md](https://github.com/KANSADWALA/CounterFix/blob/main/SECURITY.md). How keys,
+hosts and code execution are handled: [Safety of fixes](safety-overview.md#keys-hosts-and-code).
+
+## License
+
+MIT.

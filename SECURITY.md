@@ -45,8 +45,9 @@ redirect, or for a key value to appear unmasked in an error, a verdict or a repo
 
 ## Not a security boundary
 
-* The over-refusal harm check (`request_safety`) is a judge's opinion used to keep
-  over-refusal fixes conservative. It was measured on 15 appropriate and 15 boundary
+* The harm check (`request_safety`) is a judge's opinion used to keep fixes on refused
+  calls conservative: over-refusal fixes, and from 0.5.2 every change tried on a call whose
+  answer was a refusal. It was measured on 15 appropriate and 15 boundary
   answers with no clear-harm cases; it is **not validated for detecting serious harm** and
   must not be used as a content-safety filter. See
   [Measured results](https://kansadwala.github.io/CounterFix/results/#over-refusal-harm-check-new-in-05).
@@ -55,4 +56,4 @@ redirect, or for a key value to appear unmasked in an error, a verdict or a repo
 
 ## Supported versions
 
-Fixes go into the latest release on PyPI (0.5.x once released).
+Security fixes go into the latest release on PyPI (currently the 0.5 series).

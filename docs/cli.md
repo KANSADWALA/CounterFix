@@ -24,3 +24,18 @@ Exit codes: 0 when the run finished and every gate passed; 1 when a gate failed
 (`--fail-under`, `--fail-on-flagged`, `--fail-on-failure`, `--fail-on-warning`, a drift);
 2 when the run could not be done (a bad argument, a missing file, or every call failed).
 
+## Non-ASCII text in redirected output
+
+From 0.5.2, when the command line writes to a file or a pipe (PowerShell `>` or
+`Out-File`, `|`, a CI log) whose encoding cannot hold a character, that character is
+written as an escape such as `\u0924` or `\U0001f642` instead of the command stopping
+with a `UnicodeEncodeError`. This is what happens on Windows, where Python encodes
+redirected output in the ANSI code page (often cp1252), and it applies to stdout and
+stderr alike.
+
+counterfix does not change the output encoding, only how characters that encoding cannot
+hold are written. UTF-8 output is written unchanged, and an error handler you set
+yourself, for example `PYTHONIOENCODING=cp1252:replace`, is kept. For the real characters
+on Windows, run Python in UTF-8 mode (`$env:PYTHONUTF8 = "1"` in PowerShell,
+`set PYTHONUTF8=1` in cmd); the program that reads the output must then read UTF-8 too
+(in PowerShell, `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`).

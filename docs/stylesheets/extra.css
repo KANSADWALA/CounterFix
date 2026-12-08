@@ -1,0 +1,25 @@
+/* counterfix docs: small readability tweaks on top of Material. No fonts, no scripts. */
+
+/* Diagrams: scale to the content width and keep a light card behind them in dark mode. */
+.md-typeset .cf-diagram {
+  display: block;
+  width: 100%;
+  max-width: 740px;
+  height: auto;
+  margin: 1rem auto;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 0.25rem;
+}
+
+/* Tables: wrap long cells instead of forcing horizontal scroll where possible. */
+.md-typeset table:not([class]) td,
+.md-typeset table:not([class]) th {
+  vertical-align: top;
+}
+
+/* Long status names in tables: break only at the underscores (marked with <wbr>), never mid-word. */
+.md-typeset code.cf-id {
+  word-break: normal;
+  overflow-wrap: normal;
+}

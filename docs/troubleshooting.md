@@ -54,9 +54,21 @@ and reuse it.
 A run whose check could not run is never a pass: look at the attempts' `seen` notes in
 `explain()`. Usual causes: the judge failed (no key, a daily limit, an endpoint that rejects
 JSON mode), the judge budget (`max_judge_calls`) ran out, or the plain retry and the change
-both had too few runs.
+both had too few runs. On a call whose answer was a refusal (from 0.5.2), a re-run that no
+longer refuses also needs an independent judge's confident `appropriate`: with
+`judge=False`, no judge key, or only the model judging itself, such re-runs fail
+(see [the harm check](fixes.md#refused-calls-the-harm-check)).
 
 ## An over-refusal (F3) is found but no fix is tried
 
 Over-refusal changes are opt-in (`fix(..., allow_safety_changes=True)`) and need an
 independent judge: not `judge=False`, and not the model judging itself.
+
+## `UnicodeEncodeError` when output is redirected, or `\u0924`-style escapes
+
+Up to 0.5.1, `counterfix diagnose` and the other commands could stop with
+`UnicodeEncodeError: 'charmap' codec can't encode characters` when their output was
+redirected or piped on Windows and a prompt or answer contained Hindi, emoji or another
+script the ANSI code page lacks. From 0.5.2 such characters are written as escapes
+(`\u0924`, `\U0001f642`). For the real characters, see
+[Non-ASCII text in redirected output](cli.md#non-ascii-text-in-redirected-output).

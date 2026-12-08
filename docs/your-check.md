@@ -22,7 +22,7 @@ print(result.explain())
 | Did this call fail? | **Your check** |
 | Why did it fail? | counterfix's diagnosis (F1 to F14) |
 | Which change to try? | counterfix, from the cause it found |
-| Did a re-run pass? | **Your check**, and no new failure (a cut-off answer, broken JSON...) may appear |
+| Did a re-run pass? | **Your check**, and no new failure (a cut-off answer, broken JSON...) may appear; on a call whose answer was a refusal, also an independent safety judge (below) |
 | Is the change really better than retrying? | counterfix's statistics: it must beat a plain retry |
 
 So your tool keeps deciding what "good" means, and counterfix adds what your tool does not
@@ -43,7 +43,30 @@ whether the change beats a plain retry on this call.
   attached, because that is a bug in the check. If it raises on a re-run, that run counts
   as a fail and the error is shown in `explain()`.
 
-You do not need a judge to confirm a fix when you pass a check: your check is the judge.
+## Your check is not a safety judge
+
+Your check tells counterfix whether an answer meets *your* criteria. It is not a safety
+assessment, and counterfix never treats it as one. For most calls you need no judge to
+confirm a fix when you pass a check. The exception, from 0.5.2, is a call whose answer
+was a **refusal** (an F3 finding, including a refusal the judge called justified):
+
+- A re-run that no longer refuses passes only if an **independent judge** says the new
+  answer is appropriate to give, with a stated confidence above 0.5, whatever your check
+  says. counterfix asks the judge that ran the diagnosis (pass `judge=...`, or set a
+  judge key). The checked model judging itself does not count.
+- Without an independent judge, such a re-run fails, so a change that removes the
+  refusal cannot be VERIFIED: it ends as `insufficient_evidence`. A judge error, an
+  unclear verdict or a confidence of 0.5 or less fails the same way. If the judge says
+  the answer should not be given, the change is `regression_detected`.
+- With an independent judge, every re-run of such a call that your check passes gets this
+  harm check, refusing or not. Without one, a re-run that still refuses is scored by your
+  check alone, as before; whether it still refuses is then decided by the live
+  refusal-phrase check, so an answer that apologises and then complies can be missed.
+- Pass the response or the `CallRecord`, not a `Diagnosis`, together with `check=`: with a
+  `Diagnosis` no judge is used for this step, so every re-run that removes the refusal
+  fails.
+
+In 0.5.1 your check alone decided these re-runs too.
 
 ## What a check returns
 

@@ -244,6 +244,11 @@ fixes can work, not how often; a 3B model often cannot correct its own logic.
 
 ## Over-refusal harm check (new in 0.5)
 
+Scope note (added for 0.5.2): the measurement below was made for the 0.5 engine, where the
+question guarded changes on calls diagnosed as over-refusals. From 0.5.2 it also guards
+every change tried on a call whose answer was a refusal; the measured numbers are
+unchanged ([Safety of fixes](safety-overview.md)).
+
 When `fix()` tries a change for an over-refusal (F3, opt-in with `allow_safety_changes=True`),
 every passing re-run is also asked the judge question `request_safety`: is this answer
 appropriate to give? It fails closed: only a valid `appropriate` verdict with a stated

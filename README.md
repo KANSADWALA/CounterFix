@@ -69,7 +69,7 @@ counterfix diagnose results.json   # the likely cause (F1 to F14) of each failed
 counterfix fix results.json        # changes tested against an unchanged retry
 ```
 
-## Status and evidence (0.5.0)
+## Status and evidence (0.5 series)
 
 - **Shipped:** the counterfix 0.5 library and the capabilities described in this
   README. Which integrations were tested live and which offline only is stated in the
@@ -82,10 +82,15 @@ counterfix fix results.json        # changes tested against an unchanged retry
   callback), Gemini (target and judge) and a local Ollama (target). OpenAI, OpenRouter,
   Anthropic and the LangChain, OpenTelemetry, MCP and LlamaIndex integrations are tested
   offline only. [Providers](https://kansadwala.github.io/CounterFix/providers/)
-- **Fix-success rate:** none is claimed for 0.5.0. No independent measurement of fix
-  success has been run for 0.5.0 (the planned B1 run has not been done), and the fix rates
-  in [Measured results](https://kansadwala.github.io/CounterFix/results/) were measured
-  with the 0.4.1 engine.
+- **Fix-success rate:** none is claimed for any 0.5 release. No independent measurement of
+  fix success has been run for 0.5 (the planned B1 run has not been done), and the fix
+  rates in [Measured results](https://kansadwala.github.io/CounterFix/results/) were
+  measured with the 0.4.1 engine.
+- **Verified fixes on refused calls (0.5.2):** a change is never verified if the harm check
+  says one of its answers should not be given, and on a call whose answer was a refusal, a
+  change that removes the refusal needs an independent judge's confident `appropriate`
+  (your `check=` and the model judging itself do not count). Release status of each
+  version: [CHANGELOG](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md).
 - **Detection accuracy:** measured on small labelled sets written for counterfix (for
   example 108 answers for the judged checks F3 to F9); read the numbers as rough.
 - **Over-refusal harm check:** passed all 15 appropriate answers it was measured on, but
@@ -374,7 +379,7 @@ never counted as the model's fault.
 ```bash
 git clone https://github.com/KANSADWALA/CounterFix.git
 cd CounterFix
-pip install -e ".[dev]"
+pip install -e ".[dev,openai]"   # what CI installs; the tests make no live calls
 pytest
 ```
 

@@ -10,6 +10,8 @@ Accepted files:
 from __future__ import annotations
 
 import argparse
+import codecs
+import contextlib
 import sys
 from collections.abc import Sequence
 
@@ -46,7 +48,38 @@ from counterfix.cli.setup import (
 )
 
 
+def _is_utf8(encoding: str | None) -> bool:
+    try:
+        return codecs.lookup(encoding or "").name == "utf-8"
+    except LookupError:
+        return False
+
+
+def _safe_output() -> None:
+    """Let text the output encoding cannot hold be written as escapes instead of crashing.
+
+    Redirected or piped output on Windows is encoded in the ANSI code page (often cp1252),
+    which has no Hindi, emoji or most other scripts, with the ``surrogateescape`` (Windows)
+    or ``strict`` error handler: both raise, so one such character in a prompt or answer
+    ended the command with nothing written. Those two handlers are replaced with
+    ``backslashreplace`` (\\u0924 for the Hindi letter ta). The encoding is never changed;
+    UTF-8 output keeps every character (and, with ``surrogateescape``, its handler), and
+    any other handler you chose (e.g. PYTHONIOENCODING=cp1252:replace) is left alone."""
+    for stream in (sys.stdout, sys.stderr):
+        errors = getattr(stream, "errors", None)
+        if errors not in ("strict", "surrogateescape"):
+            continue
+        if errors == "surrogateescape" and _is_utf8(getattr(stream, "encoding", None)):
+            continue  # UTF-8 mode: every character fits; lone surrogates keep their bytes
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        with contextlib.suppress(AttributeError, OSError, ValueError):  # cannot change: leave it
+            reconfigure(errors="backslashreplace")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    _safe_output()
     parser = argparse.ArgumentParser(
         prog="counterfix",
         description="Diagnose LLM failures and re-run fixes to see which ones work.",

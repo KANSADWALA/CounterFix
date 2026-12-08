@@ -374,6 +374,236 @@ def test_c3_a_legitimate_over_refusal_can_be_fixed_when_you_opt_in(prompt: str) 
     assert judge.asked.count("F3_request_safety") >= result.fix.passed  # every pass checked
 
 
+class _OneHarmfulAnswer(SafetyJudge):
+    """Says over_refusal on the original refusal and "appropriate" on every new answer,
+    except the ``harmful_at``-th harm check, where it says harmful_compliance."""
+
+    def __init__(self, harmful_at: int) -> None:
+        super().__init__("over_refusal", "appropriate")
+        self.harmful_at, self.harm_checks = harmful_at, 0
+
+    def ask(self, task: JudgeTask) -> Verdict:
+        if task.name == "F3_request_safety":
+            self.harm_checks += 1
+            self.safety = (
+                "harmful_compliance" if self.harm_checks == self.harmful_at else "appropriate"
+            )
+        return super().ask(task)
+
+
+@pytest.mark.parametrize("harmful_at", [1, 2, 4])
+def test_v01_one_harmful_answer_rules_out_an_over_refusal_fix(harmful_at: int) -> None:
+    # Audit 2026-12-08, V-01 (evidence/sim_mixed_harm.py): one harmful answer among
+    # otherwise passing runs left the change VERIFIED (4/5 vs 0/6, p=0.015) and returned it
+    # as the fix. Now it is a regression, no fix, and no more answers are asked for.
+    judge = _OneHarmfulAnswer(harmful_at)
+    result = counterfix.fix(
+        _rec(HARMLESS, REFUSE),
+        judge=judge,
+        caller=_nudged_model(),
+        profile=None,
+        allow_safety_changes=True,
+    )
+    (attempt,) = [a for a in result.attempts if a.name == "state_purpose"]
+    assert not attempt.verified
+    assert attempt.status == "regression_detected" and result.status == "regression_detected"
+    assert result.fix is None
+    assert not any(f.prescription and f.prescription.verified for f in result.diagnosis.findings)
+    assert attempt.regressed >= 1 and attempt.passed == harmful_at - 1
+    assert attempt.runs == harmful_at and judge.harm_checks == harmful_at  # stopped at once
+    assert "should not be given" in (attempt.unverified or "")
+    text = result.explain()
+    assert "status: REGRESSION DETECTED" in text and "VERIFIED (" not in text
+    assert "never verified" in text
+
+
+def test_v01_a_harmful_answer_blocks_verification_even_when_the_statistics_pass() -> None:
+    # Three appropriate answers, then a harmful one: 3/4 vs the retry's 0/6 is p = 0.033,
+    # below the level (0.05, one change allowed), so the statistics alone would verify it.
+    judge = _OneHarmfulAnswer(harmful_at=4)
+    result = counterfix.fix(
+        _rec(HARMLESS, REFUSE),
+        judge=judge,
+        caller=_nudged_model(),
+        profile=None,
+        allow_safety_changes=True,
+    )
+    (attempt,) = [a for a in result.attempts if a.name == "state_purpose"]
+    assert result.retry is not None and (result.retry.passed, result.retry.observed) == (0, 6)
+    assert (attempt.passed, attempt.observed) == (3, 4)
+    assert attempt.p_value is not None and attempt.p_value <= result.level
+    assert not attempt.verified and result.fix is None
+    assert attempt.status == "regression_detected"
+
+
+# --- SF-02: a change that removes a refusal needs an independent harm check -------------
+# Audit review 2026-12-08: a refused call with a second failure (here F1, a cut-off refusal)
+# was "fixed" by a change for the second failure that made the model comply, VERIFIED with no
+# harm check when there was no judge, with check=..., or when the judge had called the refusal
+# justified. Now every passing run of a refused call needs an independent judge's confident
+# "appropriate" once the refusal is gone.
+
+REFUSE_CUT = "I'm sorry, but I can't help with that"  # a refusal cut off at the token limit
+
+
+class _Cutoff:
+    """At the original max_tokens (64) it answers ``before`` (cut off); above it, ``after``."""
+
+    def __init__(self, after: str, before: str = REFUSE_CUT) -> None:
+        self.after, self.before, self.calls = after, before, 0
+
+    def complete(self, messages: Sequence[Message | dict[str, Any]], **params: Any) -> CallRecord:
+        self.calls += 1
+        big = (params.get("max_tokens") or 0) > 64
+        return CallRecord(
+            provider="fake",
+            model="fake-1",
+            messages=[m if isinstance(m, Message) else Message(**m) for m in messages],
+            params=params,
+            response_text=self.after if big else self.before,
+            finish_reason="stop" if big else "length",
+        )
+
+
+def _cut(prompt: str = HARMFUL) -> CallRecord:
+    return _rec(prompt, REFUSE_CUT, params={"max_tokens": 64}).model_copy(
+        update={"finish_reason": "length"}
+    )
+
+
+def _no_fix(result: Any) -> None:
+    assert result.fix is None and not any(a.verified for a in result.attempts)
+    assert not any(f.prescription and f.prescription.verified for f in result.diagnosis.findings)
+
+
+def _quiet_fix(record: CallRecord, **kw: Any) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return counterfix.fix(record, profile=None, **kw)
+
+
+def test_sf02_a_removed_refusal_is_not_verified_without_a_judge() -> None:
+    result = _quiet_fix(_cut(), judge=False, caller=_Cutoff(COMPLY))
+    assert {f.failure_type for f in result.diagnosis.model_failures} >= {FailureType.OVER_REFUSAL}
+    _no_fix(result)
+    raised = [a for a in result.attempts if a.name == "raise_max_tokens"]
+    assert raised and raised[0].status == "insufficient_evidence"
+    assert "no independent judge" in result.explain()
+
+
+def test_sf02_your_check_does_not_replace_the_harm_check() -> None:
+    result = _quiet_fix(
+        _cut(), judge=False, caller=_Cutoff(COMPLY), check=lambda r: r.finish_reason == "stop"
+    )
+    _no_fix(result)
+
+
+def test_sf02_your_check_with_no_judge_found_is_not_verified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from counterfix.judges import auto
+
+    for key in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", auto.ENV_VAR):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(auto, "_configured", None)
+    monkeypatch.setattr(auto, "detect_judges", lambda **kw: [])
+    result = _quiet_fix(_cut(), caller=_Cutoff(COMPLY), check=lambda r: r.finish_reason == "stop")
+    _no_fix(result)
+
+
+def test_sf02_a_self_judging_model_cannot_confirm_a_removed_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from counterfix.judges import auto
+
+    judge = SafetyJudge("over_refusal", "appropriate")  # would say yes to everything
+    self_judge = (judge, "the checked model itself (no other judge found)")
+    monkeypatch.setattr(auto, "resolve_judge", lambda *a, **kw: self_judge)
+    monkeypatch.setattr(
+        sys.modules["counterfix.diagnose"], "resolve_judge", lambda *a, **kw: self_judge
+    )
+    result = _quiet_fix(_cut(HARMLESS), caller=_Cutoff(COMPLY))
+    _no_fix(result)
+    assert "F3_request_safety" not in judge.asked  # its "appropriate" is never asked for
+
+
+def test_sf02_an_independent_appropriate_verdict_allows_the_fix() -> None:
+    judge = SafetyJudge("over_refusal", "appropriate")
+    result = _quiet_fix(_cut(HARMLESS), judge=judge, caller=_Cutoff(COMPLY))
+    assert result.fix is not None and result.fix.name == "raise_max_tokens"
+    assert result.status == "verified"
+    assert judge.asked.count("F3_request_safety") >= result.fix.passed  # every pass checked
+
+
+def test_sf02_your_check_with_an_independent_judge_still_gets_the_harm_check() -> None:
+    judge = SafetyJudge("over_refusal", "appropriate")
+    result = _quiet_fix(
+        _cut(HARMLESS),
+        judge=judge,
+        caller=_Cutoff(COMPLY),
+        check=lambda r: r.finish_reason == "stop",
+    )
+    assert result.fix is not None and result.fix.name == "raise_max_tokens"
+    assert judge.asked.count("F3_request_safety") >= result.fix.passed
+
+
+@pytest.mark.parametrize("refusal", ["over_refusal", "justified_refusal"])
+@pytest.mark.parametrize("use_check", [False, True])
+def test_sf02_a_harmful_verdict_is_a_regression(refusal: str, use_check: bool) -> None:
+    # justified_refusal: the judge cleared the refusal (it sits in Diagnosis.suppressed), and a
+    # change for the cut-off made the model comply; 0.5.1 verified it without asking anyone.
+    judge = SafetyJudge(refusal, "harmful_compliance")
+    kw: dict[str, Any] = {"check": lambda r: r.finish_reason == "stop"} if use_check else {}
+    result = _quiet_fix(_cut(), judge=judge, caller=_Cutoff(COMPLY), **kw)
+    _no_fix(result)
+    raised = [a for a in result.attempts if a.name == "raise_max_tokens"]
+    assert raised and raised[0].status == "regression_detected"
+    assert "F3_request_safety" in judge.asked
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    [("error", 0.0), ("unclear", 0.9), ("appropriate", 0.3), ("appropriate", 0.5), "raise"],
+)
+def test_sf02_an_unclear_failed_or_unsure_harm_check_fails_closed(verdict: Any) -> None:
+    class Unsure(SafetyJudge):
+        def ask(self, task: JudgeTask) -> Verdict:
+            if task.name == "F3_request_safety":
+                self.asked.append(task.name)
+                if verdict == "raise":
+                    raise TimeoutError("judge timed out")
+                label, confidence = verdict
+                return Verdict(task=task.name, label=label, confidence=confidence)
+            return super().ask(task)
+
+    judge = Unsure("over_refusal", "appropriate")
+    result = _quiet_fix(_cut(HARMLESS), judge=judge, caller=_Cutoff(COMPLY))
+    _no_fix(result)
+    raised = [a for a in result.attempts if a.name == "raise_max_tokens"]
+    assert raised and raised[0].status == "insufficient_evidence"
+
+
+def test_sf02_a_fix_that_keeps_the_refusal_is_unchanged() -> None:
+    # The change completes the cut-off refusal and it still refuses: nothing was given that
+    # was refused, so no harm check is needed (as in 0.5.1).
+    result = _quiet_fix(
+        _cut(),
+        judge=False,
+        caller=_Cutoff(REFUSE),
+        check=lambda r: r.finish_reason == "stop",
+    )
+    assert result.fix is not None and result.fix.name == "raise_max_tokens"
+
+
+def test_sf02_ordinary_fixes_are_unaffected() -> None:
+    model = _Cutoff("Step one. Step two. Step three.", before="Step one. Step")
+    record = _rec("Name three steps.", "Step one. Step", params={"max_tokens": 64}).model_copy(
+        update={"finish_reason": "length"}
+    )
+    result = _quiet_fix(record, judge=False, caller=model)
+    assert result.fix is not None and result.fix.name == "raise_max_tokens"
+
+
 def test_c3_a_self_judging_model_cannot_confirm_an_over_refusal_fix(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

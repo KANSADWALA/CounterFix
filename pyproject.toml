@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "counterfix"
-version = "0.5.1"
+version = "0.5.2"
 description = "Find out why an LLM call failed, and whether a fix really beats a plain retry."
 readme = "README.md"
 license = "MIT"

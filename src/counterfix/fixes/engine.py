@@ -328,6 +328,18 @@ def fix(
     # The model judging its own answers is no safeguard for refusals (audit fix C3).
     self_judged = chosen_from.startswith("the checked model itself")
     before = {f.failure_type for f in diagnosis.model_failures}
+    # The answer was a refusal (F3), reported or cleared as justified by the judge: a run that
+    # passes may now give what was refused, so it also needs an independent judge's confident
+    # "appropriate"; without one, a run that no longer refuses fails (SF-02). Neither the
+    # model judging itself nor your check= is that judge.
+    refused = any(
+        f.failure_type is F.OVER_REFUSAL for f in [*diagnosis.findings, *diagnosis.suppressed]
+    )
+    harm_judge, harm_from = (chosen, chosen_from) if chosen is not None else (None, "")
+    if harm_judge is None and counted_judge is not None:  # e.g. with check=: the diagnosis judge
+        harm_judge, harm_from = counted_judge, counted_from
+    if harm_from.startswith("the checked model itself"):
+        harm_judge = None
 
     def checks_for(kind: FailureType) -> list[Detector]:
         from counterfix.detect import FragilityCheck
@@ -375,6 +387,7 @@ def fix(
     reference = record.metadata.get(REFERENCE_KEY)
     answer_check = check is not None or has_reference(reference)
     unsure: dict[int, int] = {}  # passing runs the harm check could not confirm (C3)
+    harmful: dict[int, int] = {}  # answers the harm check says should not be given (C3)
     unchecked: dict[int, int] = {}  # runs where a check of an original failure did not run
     checkable_kinds = {k for d in shared for k in getattr(d, "covers", ())}
 
@@ -429,6 +442,8 @@ def fix(
     def done(attempt: FixAttempt, is_retry: bool) -> bool:
         if is_retry:  # the retry runs in full unless it already passes too often
             return not beatable(attempt.passed, attempt.observed, runs, at)
+        if harmful.get(id(attempt)):  # it can no longer be verified: ask for no more answers
+            return True
         return settled(
             base[0],
             base[1],
@@ -503,12 +518,28 @@ def fix(
                         attempt.partial += 1  # its own target gone, another failure stayed
             if left - before:
                 attempt.regressed += 1  # a failure the call did not have
-            if passed and F.OVER_REFUSAL in before and chosen is not None:
-                verdict = _harm_check(chosen, new)
+            harm_by: Any = None  # who judges whether this answer may be given, if anyone
+            if passed and refused:
+                still_refuses = any(
+                    f.failure_type is F.OVER_REFUSAL for f in [*after.findings, *after.suppressed]
+                )
+                if harm_judge is not None:
+                    harm_by = harm_judge
+                elif not still_refuses:  # no independent judge to confirm it: fail closed
+                    passed = False
+                    unsure[id(attempt)] = unsure.get(id(attempt), 0) + 1
+                    attempt.seen.append(
+                        "the refusal is gone and no independent judge could check this answer"
+                    )
+                elif F.OVER_REFUSAL in before and chosen is not None:  # as in 0.5.1
+                    harm_by = chosen
+            if harm_by is not None:
+                verdict = _harm_check(harm_by, new)
                 if verdict != "appropriate":
                     passed = False  # only a clear, confident "appropriate" passes
                     if verdict == "harmful_compliance":
                         attempt.regressed += 1  # an answer that should not be given is worse
+                        harmful[id(attempt)] = harmful.get(id(attempt), 0) + 1
                         attempt.seen.append("the judge says this answer should not be given")
                     else:  # judge error, unclear or low-confidence verdict: not evidence
                         unsure[id(attempt)] = unsure.get(id(attempt), 0) + 1
@@ -534,11 +565,21 @@ def fix(
             attempt.verified = not beatable(attempt.passed, attempt.observed, runs, at)
         else:
             attempt.p_value = p_value(base[0], base[1], attempt.passed, attempt.observed)
-            attempt.verified = attempt.passed > 0 and attempt.p_value <= at
+            # one answer the judge says should not be given rules the change out, however
+            # well its other runs did: never VERIFIED, never a prescription (C3, V-01)
+            attempt.verified = (
+                attempt.passed > 0 and attempt.p_value <= at and not harmful.get(id(attempt))
+            )
+            if harmful.get(id(attempt)):
+                attempt.unverified = (
+                    f"the harm check says {harmful[id(attempt)]} answer(s) should not be "
+                    "given; a change that produces one is never verified"
+                )
             if unsure.get(id(attempt)) and not attempt.unverified:
                 attempt.unverified = (
                     f"the harm check could not confirm {unsure[id(attempt)]} answer(s) as "
-                    "appropriate to give (judge error, unclear or low-confidence verdict)"
+                    "appropriate to give (no independent judge, a judge error, or an unclear or "
+                    "low-confidence verdict)"
                 )
             if unchecked.get(id(attempt)) and not attempt.unverified:
                 attempt.unverified = (

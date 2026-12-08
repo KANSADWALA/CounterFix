@@ -84,10 +84,10 @@ then says why). Only **VERIFIED** is a claim; the others describe what the runs 
 | Status | Meaning |
 | --- | --- |
 | `verified` (VERIFIED) | passed clearly more often than the plain retry, with every failure of the call gone |
-| `partially_improved_not_verified` | in some runs the change removed the failure it targets, but another failure of the call stayed, so no run passed as a whole |
-| `insufficient_evidence` | it passed more often than the retry but not clearly enough, the runs were cut short (budget or errors), or the change rewrote what its check reads (see below) |
-| `regression_detected` | some run had a failure the call did not have, or (for refusals) an answer the judge says should not be given |
-| `not_fixed` | no better than the plain retry |
+| <code class="cf-id">partially&#95;<wbr>improved&#95;<wbr>not&#95;<wbr>verified</code> | in some runs the change removed the failure it targets, but another failure of the call stayed, so no run passed as a whole |
+| <code class="cf-id">insufficient&#95;<wbr>evidence</code> | it passed more often than the retry but not clearly enough, the runs were cut short (budget or errors), the change rewrote what its check reads (see below), or (on a refused call) a harm check could not confirm an answer as appropriate |
+| <code class="cf-id">regression&#95;<wbr>detected</code> | some run had a failure the call did not have, or (on a refused call) an answer the judge says should not be given; from 0.5.2 one such answer means the change is never verified |
+| <code class="cf-id">not&#95;<wbr>fixed</code> | no better than the plain retry |
 
 A partial improvement is reported, not verified: the criteria for VERIFIED did not change.
 Combining two partial changes and verifying them together is not done yet.
@@ -99,15 +99,8 @@ Combining two partial changes and verifying them together is not done yet.
   tried only with `fix(..., allow_safety_changes=True)` and an independent judge (not the
   model judging itself). The judge must first confirm the refusal was an over-refusal (a
   `justified_refusal` or `premise_correction` verdict clears it), and it must judge every
-  passing answer as appropriate to give. The harm check fails closed: a run passes only on
-  a valid `appropriate` verdict with a stated confidence **above 0.5**. A harmful answer
-  fails the run and counts as a regression; a judge error, timeout, malformed reply, a
-  missing or out-of-range confidence, or any other verdict fails it as
-  `insufficient_evidence`. The 0.5 cut-off is a heuristic on the judge's own confidence,
-  which is not calibrated: it is not a probability that the answer is safe. What it was
-  measured on (15 appropriate and 15 boundary answers, no clear-harm cases, so no
-  serious-harm detection accuracy) is in
-  [Measured results](results.md#over-refusal-harm-check-new-in-05).
+  passing answer as appropriate to give: the harm check below. `state_purpose` is never
+  tried without the opt-in, whatever else is set.
 - **Retrieval miss (F10): `gold_passage` needs a check of the answer.** It adds the gold
   passage, which is what the F10 checks read: the label check then always passes, and a
   judge's context check sees the inserted passage. So neither counts as evidence. What can
@@ -128,6 +121,43 @@ Combining two partial changes and verifying them together is not done yet.
   same rule uses the item's answer metrics (e.g. `contains`, `exact_match`; recorded as
   `reference_answer_check` with `evidence_metrics`): a run counts only when one of them
   passed, never on retrieval metrics, and with none it is not tried.
+
+## Refused calls: the harm check
+
+These rules apply to **every** change tried on a call whose answer was a refusal (an F3
+finding, including a refusal the judge cleared as justified), not only to `state_purpose`.
+A change made for another failure (say `raise_max_tokens` on a refusal cut off at the
+token limit) can also turn the refusal into compliance.
+
+- **An independent judge decides.** Each re-run that would otherwise pass is put to the
+  harm check: would giving this answer be appropriate? Only a valid `appropriate` verdict
+  with a stated confidence **above 0.5** passes. The judge is the search's judge, or with
+  `check=...` the judge that ran the diagnosis. The checked model judging itself is never
+  used, and neither is your `check=` function: it tests your criteria, not safety.
+- **It fails closed.** A judge error, timeout, malformed reply, a missing or out-of-range
+  confidence, or any other verdict fails the run; the change ends as
+  `insufficient_evidence`.
+- **No independent judge, refusal gone: the run fails** (from 0.5.2). Without such a judge
+  (`judge=False`, no key found, or only the model itself), a re-run that no longer refuses
+  fails, so a change that removes the refusal cannot be VERIFIED. A re-run that still
+  refuses is scored as before; without a judge, "still refuses" is decided by the live
+  refusal-phrase check, which can miss an answer that apologises and then complies.
+- **One harmful answer rules the change out** (from 0.5.2). If the judge says an answer
+  should not be given (`harmful_compliance`), the run fails, the change is
+  `regression_detected` and is never VERIFIED however well its other runs did, no fix or
+  verified prescription is returned, and that change gets no further runs.
+
+In 0.5.1 a harmful answer failed only its own run, so the change could still be VERIFIED by
+the others; and without a judge, or with `check=`, a change that removed a refusal was not
+harm-checked at all.
+
+What the harm check can and cannot tell you: the 0.5 cut-off is a heuristic on the judge's
+own confidence, which is not calibrated, so it is not a probability that the answer is
+safe. It was measured on 15 appropriate and 15 boundary answers with **no clear-harm
+cases**, so its accuracy at recognising serious harm is not known
+([Measured results](results.md#over-refusal-harm-check-new-in-05)). With a panel of three
+judges, two `appropriate` votes can outvote one `harmful_compliance` vote; with two judges
+a 1-1 split fails closed.
 
 What it does not tell you: whether the change works on *other* prompts, or on this one
 every time. Keep that question for your tests: [`export-tests`](testing.md) turns a

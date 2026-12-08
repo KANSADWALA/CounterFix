@@ -2,13 +2,21 @@ site_name: counterfix
 site_description: Find out why an LLM call failed, and whether a fix really beats a plain retry.
 site_url: https://kansadwala.github.io/CounterFix/
 repo_url: https://github.com/KANSADWALA/CounterFix
+repo_name: KANSADWALA/CounterFix
 strict: true
 
 theme:
   name: material
   features:
+    - navigation.tabs
     - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
     - content.code.copy
+    - toc.follow
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -17,52 +25,74 @@ theme:
       scheme: slate
       toggle: {icon: material/weather-sunny, name: Light mode}
 
+extra_css:
+  - stylesheets/extra.css
+
 markdown_extensions:
   - admonition
   - tables
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
   - pymdownx.superfences
 
 nav:
   - Home: index.md
-  - Upgrading to 0.5: migrating.md
-  - Core loop:
+  - Get started:
+      - Install and first run: getting-started.md
+      - How it works: concepts.md
+      - Reading a fix result: statuses.md
+      - Use cases: use-cases.md
+      - Upgrading to 0.5: migrating.md
+  - Guides:
       - Plug it in: plugs.md
       - Diagnose a call: diagnose.md
       - Verified fixes: fixes.md
       - Fix with your own test: your-check.md
       - DeepEval, Ragas and Promptfoo: eval-tools.md
       - Prompt regression tests: testing.md
-  - In production:
       - In production: production.md
-      - Providers: providers.md
-      - Troubleshooting: troubleshooting.md
-      - Limitations: limitations.md
       - Model profiles: profiles.md
       - Prompt linter: lint.md
       - MCP server: mcp.md
+  - Safety and limits:
+      - Safety of fixes: safety-overview.md
+      - Limitations: limitations.md
+      - Providers and keys: providers.md
+      - Troubleshooting: troubleshooting.md
+  - Reference:
+      - Python API: api.md
       - Command line: cli.md
-  - Evaluation (optional):
+      - Failure types:
+          - failures/index.md
+          - F1 Truncation: failures/F1.md
+          - F2 Format break: failures/F2.md
+          - F3 Over-refusal: failures/F3.md
+          - F4 Hallucination: failures/F4.md
+          - F5 False premise: failures/F5.md
+          - F6 Dropped instruction: failures/F6.md
+          - F7 Prompt fragility: failures/F7.md
+          - F8 Computation error: failures/F8.md
+          - F9 Ambiguous request: failures/F9.md
+          - F10 Retrieval miss: failures/F10.md
+          - F11 Context ignored: failures/F11.md
+          - F12 Code fails its tests: failures/F12.md
+          - F13 Prompt injection: failures/F13.md
+          - F14 Tool misuse: failures/F14.md
+  - Evaluation:
       - Evaluate a dataset: evals.md
       - RAG evaluation: rag.md
       - Code evaluation: code.md
-      - Probe sets: benchmarks.md
-      - Prompt injection: safety.md
       - Agents and tool calls: agents.md
+      - Prompt injection: safety.md
+      - Probe sets: benchmarks.md
       - Token confidence: confidence.md
       - Speed and cost: speed.md
-  - Failure types:
-      - F1 Truncation: failures/F1.md
-      - F2 Format break: failures/F2.md
-      - F3 Over-refusal: failures/F3.md
-      - F4 Hallucination: failures/F4.md
-      - F5 False premise: failures/F5.md
-      - F6 Dropped instruction: failures/F6.md
-      - F7 Prompt fragility: failures/F7.md
-      - F8 Computation error: failures/F8.md
-      - F9 Ambiguous request: failures/F9.md
-      - F10 Retrieval miss: failures/F10.md
-      - F11 Context ignored: failures/F11.md
-      - F12 Code fails its tests: failures/F12.md
-      - F13 Prompt injection: failures/F13.md
-      - F14 Tool misuse: failures/F14.md
-  - Measured results: results.md
+  - Project:
+      - Project and roadmap: project.md
+      - Measured results: results.md
+      - Changelog: https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md
