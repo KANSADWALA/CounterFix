@@ -1,6 +1,6 @@
 # Upgrading to 0.5
 
-## 0.5.2 (in preparation)
+## 0.5.2 (2026-12-09)
 
 No API change. What changes for you:
 

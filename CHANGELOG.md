@@ -2,7 +2,7 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
-## 0.5.2 (unreleased)
+## 0.5.2 (2026-12-09)
 
 Safety and Windows fixes from a follow-up audit (2026-12-08). Two of them change what
 `fix()` reports: some results that 0.5.1 reported as `verified` are now

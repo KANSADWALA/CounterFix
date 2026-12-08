@@ -6,10 +6,10 @@
 [How it works](concepts.md){ .md-button }
 
 !!! note "Which version these pages describe"
-    These pages follow the `main` branch. Behaviour marked **from 0.5.2** is in the 0.5.2
-    release, which is being prepared; the latest release on PyPI may still be older
-    ([counterfix on PyPI](https://pypi.org/project/counterfix/)). `counterfix --version`
-    shows the version you have.
+    These pages follow the `main` branch and describe counterfix 0.5.2, released
+    2026-12-09 ([counterfix on PyPI](https://pypi.org/project/counterfix/)). Behaviour
+    marked **from 0.5.2** is not in earlier versions. `counterfix --version` shows the
+    version you have.
 
 ## What it is
 
