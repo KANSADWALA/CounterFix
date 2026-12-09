@@ -121,7 +121,7 @@ print(result.explain())
 
     ---
 
-    Refusals, harmful answers, independent judges, and what counterfix does not
+    Refusals, harmful answers, which judges can decide, and what counterfix does not
     guarantee.
 
 -   **[Python API](api.md)**

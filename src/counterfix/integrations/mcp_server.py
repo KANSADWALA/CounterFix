@@ -141,6 +141,8 @@ def fix_call(
         "explain": result.explain(),
         "verified": best is not None,
         "status": result.status,  # verified, partially_improved_not_verified, not_fixed, ...
+        "judge_relation": result.judge_relation,  # self, same_family, unknown, different_family
+        "checked_by": result.checked_by,  # judge, your_check, live_rules
         "change": None if best is None else best.changed,
         "messages": None
         if best is None or best.messages is None

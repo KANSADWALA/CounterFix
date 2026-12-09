@@ -19,6 +19,13 @@ class SkipCheck(Exception):
     """Raised by a detector that cannot run on this call (e.g. missing capability)."""
 
 
+class CheckUnavailable(SkipCheck):
+    """Raised by a check that applies to this call but could not be completed: its judge
+    failed, gave an answer outside the allowed labels, or the judge budget ran out. Unlike a
+    plain :class:`SkipCheck` (nothing to check), this is missing evidence: a fix is never
+    verified on a run whose checks could not be completed."""
+
+
 @runtime_checkable
 class Detector(Protocol):
     """Anything with a name, the failure types it covers, and a ``check`` method.
@@ -57,6 +64,8 @@ def run_detectors(
             findings: Sequence[Finding] = detector.check(record, config)
         except SkipCheck as skip:
             diagnosis.skipped[name] = redact(str(skip)) or "not applicable"
+            if isinstance(skip, CheckUnavailable):
+                diagnosis.unavailable[name] = diagnosis.skipped[name]
             continue
         except Exception as exc:
             if not config.fail_open:

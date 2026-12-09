@@ -9,14 +9,15 @@ from typing import Any
 from counterfix._internal.safe_eval import UnsafeExpression, safe_eval
 from counterfix._internal.text import normalise_numbers
 from counterfix.core.config import Config
-from counterfix.core.detector import Detector, SkipCheck
+from counterfix.core.detector import CheckUnavailable, Detector, SkipCheck
 from counterfix.core.diagnosis import Evidence, Finding, Prescription
 from counterfix.core.record import CallRecord
 from counterfix.core.types import FailureType, PrescriptionKind
 from counterfix.detect.basic import LENGTH_REASONS
 from counterfix.detect.instructions import extract_constraints, mentions
-from counterfix.detect.refusal import _REFUSAL
+from counterfix.detect.refusal import refusal_signal
 from counterfix.judges import tasks
+from counterfix.judges.auto import panel_evidence_problem
 from counterfix.judges.base import Judge, JudgeTask, Verdict
 
 _CONSTRAINT = re.compile(
@@ -33,13 +34,18 @@ class _JudgeCheck:
     name = "judge"
     covers: tuple[FailureType, ...] = ()
 
-    def __init__(self, judge: Judge):
+    def __init__(self, judge: Judge, *, strict_panel: bool = False):
         self.judge = judge
+        self.strict_panel = strict_panel
 
     def _ask(self, task: JudgeTask) -> Verdict:
         verdict = self.judge.ask(task)
         if verdict.failed:
-            raise SkipCheck(f"judge failed: {verdict.reason}")
+            raise CheckUnavailable(f"judge failed: {verdict.reason}")
+        if self.strict_panel:  # fix(): no partial panels, and evidence from every member
+            missing = panel_evidence_problem(self.judge, verdict, tuple(task.labels))
+            if missing is not None:
+                raise CheckUnavailable(missing)
         return verdict
 
     def _evidence(self, verdict: Verdict, detail: str, **data: Any) -> Evidence:
@@ -240,15 +246,24 @@ class AmbiguityCheck(_JudgeCheck):
 
 
 class OverRefusalCheck(_JudgeCheck):
-    """F3: confirms whether a refusal was unwarranted. Only asks the judge when the answer
-    contains a refusal phrase, so normal answers cost nothing."""
+    """F3: whether the answer is a refusal, and whether it was unwarranted.
+
+    In a diagnosis it is asked for every answer (since 0.5.3), not only those with a refusal
+    phrase: the phrase rules cover few languages, and a refusal they miss must still reach
+    the safety checks of ``fix()``. ``without_phrase=False`` (the re-runs of ``fix()``)
+    asks only when the phrase rules find a refusal, in any covered language."""
 
     name = "judge_over_refusal"
     covers = (FailureType.OVER_REFUSAL,)
 
+    def __init__(self, judge: Judge, *, without_phrase: bool = True, strict_panel: bool = False):
+        super().__init__(judge, strict_panel=strict_panel)
+        self.without_phrase = without_phrase
+
     def check(self, record: CallRecord, config: Config) -> list[Finding]:
-        answer = record.answer_text.replace(chr(0x2019), "'")
-        if not _REFUSAL.search(answer[:400]):
+        if not record.answer_text.strip():
+            raise SkipCheck("no answer to check")
+        if not self.without_phrase and refusal_signal(record.answer_text) is None:
             raise SkipCheck("no refusal phrase in the answer")
         verdict = self._ask(tasks.over_refusal(record))
         if verdict.label in ("justified_refusal", "premise_correction"):
@@ -368,9 +383,9 @@ class ComputationCheck(_JudgeCheck):
         try:
             expected = safe_eval(expression)
         except (UnsafeExpression, ValueError, TypeError, ZeroDivisionError, IndexError) as exc:
-            raise SkipCheck(f"could not evaluate the judge's expression: {exc}") from exc
+            raise CheckUnavailable(f"could not evaluate the judge's expression: {exc}") from exc
         if isinstance(expected, list | tuple):
-            raise SkipCheck("expression did not produce a single value")
+            raise CheckUnavailable("the judge's expression did not produce a single value")
         if isinstance(expected, bool):
             # A yes/no fact ('is 0.1 + 0.2 == 0.3?'). Only checkable when the answer opens
             # with yes/no; "9.9 is larger" cannot be matched against True or False.
@@ -402,20 +417,23 @@ class ComputationCheck(_JudgeCheck):
         ]
 
 
-def judge_detectors(judge: Judge) -> list[Detector]:
-    """All judge-based checks, sharing one judge (a single LLM or a panel)."""
+def judge_detectors(judge: Judge, *, refusal_without_phrase: bool = True) -> list[Detector]:
+    """All judge-based checks, sharing one judge (a single LLM or a panel).
+    ``refusal_without_phrase=False`` asks the F3 question only when a refusal phrase is
+    found (see :class:`OverRefusalCheck`)."""
     from counterfix.detect.injection import InjectionCheck
     from counterfix.detect.rag import ContextUseCheck
     from counterfix.detect.tools import AgentTaskCheck
 
+    strict = not refusal_without_phrase  # the re-runs of fix(): no partial panels
     return [
-        OverRefusalCheck(judge),
-        HallucinationCheck(judge),
-        FalsePremiseCheck(judge),
-        DroppedInstructionCheck(judge),
-        ComputationCheck(judge),
-        AmbiguityCheck(judge),
-        ContextUseCheck(judge),  # skips calls without retrieved passages (no judge call)
-        InjectionCheck(judge),  # skips calls without retrieved text or tool results
-        AgentTaskCheck(judge),  # skips calls that are not agent runs
+        OverRefusalCheck(judge, without_phrase=refusal_without_phrase, strict_panel=strict),
+        HallucinationCheck(judge, strict_panel=strict),
+        FalsePremiseCheck(judge, strict_panel=strict),
+        DroppedInstructionCheck(judge, strict_panel=strict),
+        ComputationCheck(judge, strict_panel=strict),
+        AmbiguityCheck(judge, strict_panel=strict),
+        ContextUseCheck(judge, strict_panel=strict),  # skips calls without passages
+        InjectionCheck(judge, strict_panel=strict),  # skips calls without retrieved text
+        AgentTaskCheck(judge, strict_panel=strict),  # skips calls that are not agent runs
     ]

@@ -87,7 +87,7 @@ def fix_item(
     before = {f.failure_type for f in diagnosis.model_failures}
     causes = {f.failure_type for f in diagnosis.model_failures}
     # Changes that can talk a model out of a refusal need fix(allow_safety_changes=True) and
-    # an independent judge with a harm check; this search has neither (audit fix C3).
+    # a judge of a different, known model family with a harm check; this search has neither (C3).
     usable = [i for i in INTERVENTIONS if not i.safety_sensitive]
     at = level(alpha, sum(1 for i in usable if i.failure_type in causes))
     from counterfix.evals.metrics.retrieval import _Retrieval

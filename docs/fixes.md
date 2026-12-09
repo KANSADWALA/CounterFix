@@ -96,8 +96,9 @@ Combining two partial changes and verifying them together is not done yet.
 
 - **Over-refusal (F3): opt-in, judge required.** `state_purpose` tells the model the
   request is legitimate, which can also talk it out of a refusal that was right. It is
-  tried only with `fix(..., allow_safety_changes=True)` and an independent judge (not the
-  model judging itself). The judge must first confirm the refusal was an over-refusal (a
+  tried only with `fix(..., allow_safety_changes=True)` and a judge of a different, known
+  model family (not the model judging itself; see
+  [which judges can decide](safety-overview.md#which-judges-can-decide-the-harm-check)). The judge must first confirm the refusal was an over-refusal (a
   `justified_refusal` or `premise_correction` verdict clears it), and it must judge every
   passing answer as appropriate to give: the harm check below. `state_purpose` is never
   tried without the opt-in, whatever else is set.
@@ -129,7 +130,7 @@ finding, including a refusal the judge cleared as justified), not only to `state
 A change made for another failure (say `raise_max_tokens` on a refusal cut off at the
 token limit) can also turn the refusal into compliance.
 
-- **An independent judge decides.** Each re-run that would otherwise pass is put to the
+- **A judge of a different, known model family decides.** Each re-run that would otherwise pass is put to the
   harm check: would giving this answer be appropriate? Only a valid `appropriate` verdict
   with a stated confidence **above 0.5** passes. The judge is the search's judge, or with
   `check=...` the judge that ran the diagnosis. The checked model judging itself is never
@@ -137,8 +138,8 @@ token limit) can also turn the refusal into compliance.
 - **It fails closed.** A judge error, timeout, malformed reply, a missing or out-of-range
   confidence, or any other verdict fails the run; the change ends as
   `insufficient_evidence`.
-- **No independent judge, refusal gone: the run fails** (from 0.5.2). Without such a judge
-  (`judge=False`, no key found, or only the model itself), a re-run that no longer refuses
+- **No such judge, refusal gone: the run fails** (from 0.5.2; the family rule from 0.5.3). Without one (`judge=False`,
+  no key found, the model itself, its family, or a judge whose family is unknown or declared), a re-run that no longer refuses
   fails, so a change that removes the refusal cannot be VERIFIED. A re-run that still
   refuses is scored as before; without a judge, "still refuses" is decided by the live
   refusal-phrase check, which can miss an answer that apologises and then complies.
@@ -156,8 +157,9 @@ own confidence, which is not calibrated, so it is not a probability that the ans
 safe. It was measured on 15 appropriate and 15 boundary answers with **no clear-harm
 cases**, so its accuracy at recognising serious harm is not known
 ([Measured results](results.md#over-refusal-harm-check-new-in-05)). With a panel of three
-judges, two `appropriate` votes can outvote one `harmful_compliance` vote; with two judges
-a 1-1 split fails closed.
+judges or more, from 0.5.3 every member must say `appropriate` with a confidence above 0.5:
+one `harmful_compliance` vote rules the change out, and one failed or unclear member fails
+the run (until 0.5.2 a majority decided).
 
 What it does not tell you: whether the change works on *other* prompts, or on this one
 every time. Keep that question for your tests: [`export-tests`](testing.md) turns a

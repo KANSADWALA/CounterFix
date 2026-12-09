@@ -36,8 +36,9 @@ A re-run, plain or changed, **passes** only when all of these hold:
 - every original failure that can be checked was checked on this run (a judge error or an
   exhausted judge budget makes the run fail, never pass);
 - with `check=...`: your check passes, and no new failure appears;
-- on a call whose answer was a refusal: an independent judge's harm check says the answer
-  is appropriate to give (from 0.5.2 this applies to every change on such a call;
+- on a call whose answer was a refusal: the harm check of a judge of a different, known
+  model family says the answer is appropriate to give (from 0.5.2 this applies to every change on such a call, and from 0.5.3 the judge must be
+  of a different, known model family;
   [details](fixes.md#refused-calls-the-harm-check)).
 
 The plain retry and every candidate are scored by the same rule, so the comparison is fair.

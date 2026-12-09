@@ -29,6 +29,25 @@ plain retry, every failure of the call gone); the others describe the runs, noth
   the runs were cut short (budget or errors), or the change rewrote what its check reads.
 """
 
+NoteKind = Literal[
+    "failure_left",
+    "failure_new",
+    "failure_masked",
+    "harm_check",
+    "not_checked",
+    "reference",
+    "your_check",
+]
+
+
+class RunNote(BaseModel):
+    """What one failed re-run showed, by kind, so a reader can tell a new failure from a
+    harm-check result or a check that could not be completed."""
+
+    kind: NoteKind
+    text: str
+
+
 STATUS_LABELS: dict[str, str] = {
     "verified": "VERIFIED",
     "partially_improved_not_verified": "PARTIALLY IMPROVED - NOT VERIFIED",
@@ -70,7 +89,10 @@ class FixAttempt(BaseModel):
     regressed: int = 0
     """Runs with a failure the call did not have (or a harmful answer, for refusals)."""
     seen: list[str] = Field(default_factory=list)
-    """What the failed runs still showed, e.g. ["F1 Truncation"]."""
+    """What the failed runs still showed, e.g. ["F1 Truncation"] (the same texts as
+    ``notes``, without their kinds; kept for compatibility)."""
+    notes: list[RunNote] = Field(default_factory=list)
+    """What the failed runs showed, each with its kind (since 0.5.3)."""
     errors: list[str] = Field(default_factory=list)
 
     @property
@@ -102,19 +124,41 @@ class FixResult(BaseModel):
     """The p-value a change had to reach (``alpha`` over the number of changes)."""
     check: str | None = None
     """The name of your own check, when ``fix(check=...)`` decided which runs passed."""
+    judge: str | None = None
+    """The judge that checked the re-runs, if any."""
+    judge_source: str | None = None
+    """Where that judge came from (passed in, ``configure()``, an API key, the model itself)."""
+    judge_relation: str | None = None
+    """How that judge relates to the model being fixed: "self", "same_family", "unknown" or
+    "different_family" (no shared identity found; not proven independence). None: no judge."""
+    checked_by: Literal["judge", "your_check", "live_rules"] | None = None
+    """What decided the re-runs: a judge (with the live rules), your check, or the live rules
+    only, when no judge was in use (judged failure types were then not checked at all)."""
+
+    @computed_field  # type: ignore[prop-decorator]  # serialised with the result (JSON)
+    @property
+    def statuses(self) -> dict[str, int]:
+        """How many changes ended with each status."""
+        counts: dict[str, int] = {}
+        for attempt in self.attempts:
+            if attempt.status is not None:
+                counts[attempt.status] = counts.get(attempt.status, 0) + 1
+        return counts
 
     @computed_field  # type: ignore[prop-decorator]  # serialised with the result (JSON)
     @property
     def status(self) -> FixStatus | None:
-        """``verified`` when a fix was found; otherwise the most informative status among
-        the changes tried, or None when no change was tried (see ``stopped``)."""
+        """``verified`` when a fix was found; otherwise the first of regression_detected,
+        insufficient_evidence, partially_improved_not_verified and not_fixed among the
+        changes tried (a detected regression is never hidden), or None when no change was
+        tried (see ``stopped``). ``statuses`` counts every change's status."""
         if self.fix is not None:
             return "verified"
         seen = {a.status for a in self.attempts if a.status is not None}
         order: tuple[FixStatus, ...] = (
+            "regression_detected",
             "insufficient_evidence",
             "partially_improved_not_verified",
-            "regression_detected",
             "not_fixed",
         )
         for status in order:
@@ -131,7 +175,9 @@ class FixResult(BaseModel):
         for a in self.attempts:
             mark = STATUS_LABELS.get(a.status or "", "VERIFIED" if a.verified else "no")
             still = ""
-            if a.seen:
+            if a.notes:
+                still = f" ({'; '.join(_note_parts(a.notes))})"
+            elif a.seen:  # a result saved before 0.5.3: no kinds, so the old reading
                 found = {
                     f"{f.failure_type.value} {f.failure_type.label}"
                     for f in self.diagnosis.findings
@@ -164,7 +210,11 @@ class FixResult(BaseModel):
                 )
             if a.partial and not a.verified:
                 lines.append(f"  its target failure was gone in {a.partial} run(s), another stayed")
-            if a.regressed and not a.verified:
+            if (
+                a.regressed
+                and not a.verified
+                and not (a.unverified or "").startswith(f"{a.regressed} run(s) had a failure")
+            ):
                 lines.append(f"  {a.regressed} run(s) had a failure the call did not have")
             if a.errors:
                 lines.append(f"  {len(a.errors)} call(s) failed, e.g. {a.errors[0][:120]}")
@@ -176,8 +226,48 @@ class FixResult(BaseModel):
                 lines.append(f"  change: {self.fix.changed}")
         elif self.escalation:
             lines.append("no verified fix; next: " + "; ".join(self.escalation))
+        if self.judge is not None:
+            how = _RELATION_WORDS.get(self.judge_relation or "", "relation to the model unknown")
+            lines.append(f"judge: {self.judge} ({self.judge_source or 'unknown source'}; {how})")
+        elif self.checked_by == "live_rules" and (self.attempts or self.retry is not None):
+            lines.append(
+                "checked by: LIVE RULES ONLY (no judge in use: F4, F5, F8, F9, F11 and content "
+                "instructions were not checked)"
+            )
         if self.status is not None:
             lines.append(f"status: {STATUS_LABELS[self.status]}")
+            others = {s: n for s, n in self.statuses.items() if s != self.status}
+            if others:
+                lines.append(
+                    "  other changes: "
+                    + ", ".join(f"{n} {STATUS_LABELS[s]}" for s, n in sorted(others.items()))
+                )
         judged = f" (+{self.judge_calls} judge call(s))" if self.judge_calls else ""
         lines.append(f"{self.calls} re-run(s){judged}; {self.stopped}")
         return "\n".join(lines)
+
+
+_RELATION_WORDS = {
+    "self": "the model being fixed, judging its own answers",
+    "same_family": "same model family as the model being fixed",
+    "unknown": "identity unknown",
+    "different_family": "different model family; no shared identity found",
+}
+_NOTE_LABELS: dict[str, str] = {
+    "failure_left": "still",
+    "failure_masked": "still (was hidden by the main failure)",
+    "failure_new": "new",
+    "harm_check": "harm check",
+    "not_checked": "not checked",
+    "reference": "not counted",
+}
+
+
+def _note_parts(notes: list[RunNote]) -> list[str]:
+    """The failed runs' notes grouped by kind, in a fixed order, each text once."""
+    parts = sorted({n.text for n in notes if n.kind == "your_check"})
+    for kind, label in _NOTE_LABELS.items():
+        texts = sorted({n.text for n in notes if n.kind == kind})
+        if texts:
+            parts.append(f"{label}: {', '.join(texts)}")
+    return parts

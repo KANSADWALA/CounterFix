@@ -234,7 +234,10 @@ class SpeedAttempt(BaseModel):
     """For a change: the one-sided Fisher exact p-value against the plain retry."""
     errors: list[str] = Field(default_factory=list)
     seen: list[str] = Field(default_factory=list)
-    """New failures that made a fast run not count, e.g. ["F1 Truncation"]."""
+    """New failures that made a run not count, e.g. ["F1 Truncation"]."""
+    regressed: int = 0
+    """Runs with a failure the call did not have. One is enough: a change that adds a
+    failure is never verified, however fast it is (since 0.5.3)."""
 
     @property
     def observed(self) -> int:
@@ -257,7 +260,7 @@ class SpeedFixResult(BaseModel):
     def explain(self) -> str:
         def line(a: SpeedAttempt) -> str:
             med = f", median {a.median_ms:.0f} ms" if a.median_ms is not None else ""
-            mark = "VERIFIED" if a.verified else "no"
+            mark = "VERIFIED" if a.verified else ("REGRESSION DETECTED" if a.regressed else "no")
             still = f" (new failures: {', '.join(sorted(set(a.seen)))})" if a.seen else ""
             under = f"under {self.target_ms:.0f} ms in {a.passed}/{a.observed}"
             if a.p_value is not None:
@@ -267,7 +270,13 @@ class SpeedFixResult(BaseModel):
         lines = []
         if self.retry is not None:
             lines.append("plain retry: " + line(self.retry).split(": ", 1)[1])
-        lines += ["tried " + line(a) for a in self.attempts]
+        for a in self.attempts:
+            lines.append("tried " + line(a))
+            if a.regressed:
+                lines.append(
+                    f"  not verified: {a.regressed} run(s) had a failure the call did not have; "
+                    "a change that adds a failure is never verified"
+                )
         if self.fix is not None:
             lines.append(f"fix: {self.fix.description}")
             if self.fix.changed:
@@ -344,10 +353,13 @@ def speed_fix(
                 attempt.latencies_ms.append(new.latency_ms)
             left = {f.failure_type for f in run_detectors(new, checks, Config()).model_failures}
             fast = new.latency_ms is not None and new.latency_ms <= target_ms
-            if fast and left <= before:
-                attempt.passed += 1
-            elif fast:
+            if left - before:  # a failure the call did not have, fast or not (0.5.3)
                 attempt.seen += [f"{t.value} {t.label}" for t in sorted(left - before, key=str)]
+                if not is_retry:
+                    attempt.regressed += 1
+                    break  # it can no longer be verified
+            elif fast:
+                attempt.passed += 1
             if is_retry:
                 if not beatable(attempt.passed, attempt.observed, runs, at):
                     break
@@ -364,7 +376,9 @@ def speed_fix(
             attempt.verified = not beatable(attempt.passed, attempt.observed, runs, at)
         else:
             attempt.p_value = p_value(base[0], base[1], attempt.passed, attempt.observed)
-            attempt.verified = attempt.passed > 0 and attempt.p_value <= at
+            attempt.verified = (
+                attempt.passed > 0 and attempt.p_value <= at and not attempt.regressed
+            )
         return attempt
 
     if check_retry:

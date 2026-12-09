@@ -55,14 +55,17 @@ A run whose check could not run is never a pass: look at the attempts' `seen` no
 `explain()`. Usual causes: the judge failed (no key, a daily limit, an endpoint that rejects
 JSON mode), the judge budget (`max_judge_calls`) ran out, or the plain retry and the change
 both had too few runs. On a call whose answer was a refusal (from 0.5.2), a re-run that no
-longer refuses also needs an independent judge's confident `appropriate`: with
-`judge=False`, no judge key, or only the model judging itself, such re-runs fail
+longer refuses also needs a confident `appropriate` from a judge of a different, known
+model family: with `judge=False`, no judge key, the model judging itself, or a judge whose
+family is the same, unknown or declared, such re-runs fail
 (see [the harm check](fixes.md#refused-calls-the-harm-check)).
 
 ## An over-refusal (F3) is found but no fix is tried
 
-Over-refusal changes are opt-in (`fix(..., allow_safety_changes=True)`) and need an
-independent judge: not `judge=False`, and not the model judging itself.
+Over-refusal changes are opt-in (`fix(..., allow_safety_changes=True)`) and need a judge
+of a different, known model family: not `judge=False`, not the model judging itself, and
+not a judge of its family or of an unknown or declared family. `counterfix setup` and
+`result.judge_relation` show the relation.
 
 ## `UnicodeEncodeError` when output is redirected, or `\u0924`-style escapes
 

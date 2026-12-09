@@ -253,6 +253,16 @@ def test_engine_fix_uses_rag_interventions_on_a_record() -> None:
         return "closed on Sundays" in new.answer_text
 
     judge.answers["RAG_context_use"] = ("answer_uses_context", {})
+    # since 0.5.3 the judge also looks for new failures on runs that would pass (the guard);
+    # an unanswered question is a judge error, which never yields VERIFIED
+    judge.answers.update(
+        {
+            "F4_hallucination": ("supported", {}),
+            "F5_false_premise": ("no_false_premise", {}),
+            "F8_computation": ("not_computable", {}),
+            "F9_ambiguity": ("clear", {}),
+        }
+    )
     judge_fn: Callable[[CallRecord], bool] = answers_with_key_first
     result = counterfix.fix(report, judge=judge, caller=reader, check_retry=False)
     assert result.fix is not None and result.fix.name == "key_passage_first"

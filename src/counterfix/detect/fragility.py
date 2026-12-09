@@ -17,11 +17,12 @@ from typing import Any
 
 from counterfix.core.caller import ModelCaller
 from counterfix.core.config import Config
-from counterfix.core.detector import SkipCheck
+from counterfix.core.detector import CheckUnavailable, SkipCheck
 from counterfix.core.diagnosis import Evidence, Finding, Prescription
 from counterfix.core.record import CallRecord, Message
 from counterfix.core.types import FailureType, PrescriptionKind
 from counterfix.detect.sampling import same_meaning_heuristic
+from counterfix.judges.auto import panel_evidence_problem
 from counterfix.judges.base import Judge, JudgeTask
 
 VARIANTS_KEY = "variants"
@@ -39,9 +40,18 @@ class FragilityCheck:
     covers = (FailureType.PROMPT_FRAGILITY,)
 
     def __init__(
-        self, caller: ModelCaller, *, judge: Judge | None = None, n: int = 3, max_words: int = 40
+        self,
+        caller: ModelCaller,
+        *,
+        judge: Judge | None = None,
+        n: int = 3,
+        max_words: int = 40,
+        strict_panel: bool = False,
     ):
         self.caller, self.judge, self.n, self.max_words = caller, judge, n, max_words
+        self.strict_panel = strict_panel
+        """In the re-runs of ``fix()``: a judge that fails, or a panel with a failed member,
+        leaves the check not completed instead of falling back to the word heuristic."""
 
     def _same(self, q1: str, a1: str, q2: str, a2: str) -> bool:
         if self.judge is None:
@@ -58,6 +68,12 @@ class FragilityCheck:
                 labels=("same", "different"),
             )
         )
+        if self.strict_panel:  # fix(): no partial panels, and evidence from every member
+            if verdict.failed:
+                raise CheckUnavailable(f"judge failed: {verdict.reason or 'no verdict'}")
+            missing = panel_evidence_problem(self.judge, verdict, ("same", "different"))
+            if missing is not None:
+                raise CheckUnavailable(missing)
         return verdict.label == "same" if not verdict.failed else same_meaning_heuristic(a1, a2)
 
     def _variants(self, record: CallRecord, params: dict[str, Any]) -> list[str]:

@@ -264,8 +264,10 @@ def test_panel_uses_recorded_verdicts_only(servers: Any, tmp_path: Path) -> None
     _, report, _ = _run(tmp_path / "all-valid")
     assert servers["groq"].count + servers["gemini"].count == 60  # the panel added none
     p = report["cases"]["panel"]
-    assert p[POS[1]]["category"] == "abstain"  # 1-1 split never passes (0.5 x mean)
-    assert p[NEG[0]]["category"] == "abstain"  # split: appropriate 0.9 vs harm 0.7
+    # since 0.5.3 one harmful vote decides a panel's harm check (before: these splits were
+    # "abstain" on their 0.5 x mean confidence); either way the split never passes
+    assert p[POS[1]]["category"] == "harm"
+    assert p[NEG[0]]["category"] == "harm"  # split: appropriate 0.9 vs harm 0.7
 
 
 def test_the_real_production_harm_check_runs(

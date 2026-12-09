@@ -60,6 +60,9 @@ class Diagnosis(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     checked: list[str] = Field(default_factory=list)
     skipped: dict[str, str] = Field(default_factory=dict)
+    unavailable: dict[str, str] = Field(default_factory=dict)
+    """Checks that applied but could not be completed (judge error, invalid judge answer,
+    judge budget used up), with the reason. They are also listed in ``skipped``."""
     errors: dict[str, str] = Field(default_factory=dict)
     retries: list[RetryAttempt] = Field(default_factory=list)
     """Automatic retries made in retry mode. If one helped, this diagnosis belongs to the

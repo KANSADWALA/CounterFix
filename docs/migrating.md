@@ -1,11 +1,62 @@
 # Upgrading to 0.5
 
+## 0.5.3 (not yet released)
+
+**Small API changes:**
+
+* `counterfix.configure()` changes only what you pass. Before 0.5.3, `judge` defaulted to
+  `None`, so a bare `configure()` reset the judge to automatic detection; now leaving
+  `judge` out keeps the configured judge. If you called `configure()` to reset it, call
+  `configure(judge=None)`.
+
+  | Call | Judge | Declared families |
+  | --- | --- | --- |
+  | `configure()` | unchanged | unchanged |
+  | `configure(judge="groq:...")` | set | unchanged |
+  | `configure(judge=None)` | back to automatic detection | unchanged |
+  | `configure(model_families={"acme-v3": "llama"})` | unchanged | replaced by these |
+  | `configure(model_families={})` | unchanged | cleared |
+
+  `model_families` is new: it declares the family of model names counterfix cannot read.
+  A declaration can only make the judge rules stricter; it never lets a judge decide a
+  safety check ([which judges can decide](safety-overview.md#which-judges-can-decide-the-harm-check)).
+* `fix()` takes `allow_self_judge=False`: when the judge is the checked model itself, a
+  fix for a failure only a judge can see (F4, F5, F8, F9, content instructions) is not
+  accepted unless you pass `True`. It never relaxes a safety check.
+* `FixResult` has new fields: `judge`, `judge_source`, `judge_relation`, `checked_by` and
+  `statuses`. Results saved by 0.5.2 still load.
+* The judge checks and `FragilityCheck` take an optional `strict_panel` argument (used by
+  the re-runs of `fix()`).
+
+**What changes for you:**
+
+* **Which judge may decide a safety check is decided from model names.** On a refused
+  call, only a judge whose relation to the checked model is `different_family` can pass a
+  re-run that no longer refuses. The same model, the same maker (`same_family`), a name
+  counterfix does not recognise, a declared family, or a declaration the name contradicts
+  (`unknown`) are not enough. `different_family` means only that no shared identity was
+  found; it does not prove the judge independent of the model.
+* **Panels must be unanimous on fix() re-runs.** Every member must give a valid answer,
+  and for the harm check a clear `appropriate` with a confidence above 0.5. One harmful
+  vote rules a change out; one failed, unclear or missing member vote fails the run; a
+  panel whose members counterfix cannot list (a set, a panel inside a panel), or whose
+  members do not have distinct names, never counts as complete. `diagnose()` still uses
+  majority voting.
+* **A plain retry that cannot be fully checked stops the search** instead of being
+  counted as a fail, which would make every change look better.
+* **Refusals are recognised in more places**: English, Spanish and Hindi (Devanagari and
+  romanised) phrases anywhere in the answer switch on the harm check.
+* Expect more `insufficient_evidence` and fewer `verified` results on refused calls and
+  with panels; the stricter panel rule has not been measured live
+  ([Measured results](results.md#over-refusal-harm-check-new-in-05)).
+
 ## 0.5.2 (2026-12-09)
 
 No API change. What changes for you:
 
-* **On a call whose answer was a refusal, a change that removes the refusal needs an
-  independent judge.** Each re-run that would pass is put to the harm check; your `check=`
+* **On a call whose answer was a refusal, a change that removes the refusal needs a
+  judge other than the checked model** (from 0.5.3: of a different, known model family).
+  Each re-run that would pass is put to the harm check; your `check=`
   does not replace it, and the checked model judging itself does not count. Without such a
   judge, those re-runs fail, so results that 0.5.1 reported as `verified` can now be
   `insufficient_evidence`. Provide a judge (`fix(..., judge="groq:...")`, a key, or a
@@ -50,7 +101,8 @@ The full list is in the [changelog](https://github.com/KANSADWALA/CounterFix/blo
 ## Over-refusal (F3) fixes are opt-in
 
 `state_purpose` is tried only with `fix(..., allow_safety_changes=True)`, needs an
-independent judge (not `judge=False`, not the model judging itself), and every passing
+judge other than the checked model (not `judge=False`, not the model judging itself; from
+0.5.3, of a different, known model family), and every passing
 re-run is checked by the new `request_safety` judge question, which fails closed. If you
 relied on over-refusal fixes being tried by default, pass `allow_safety_changes=True`. What
 the harm check was measured on, and what it was not, is in

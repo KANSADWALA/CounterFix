@@ -22,8 +22,8 @@ Each change tried gets a status (`attempt.status`). The result as a whole gets o
 - **Means:** the change passed clearly more often than the plain retry, with every failure
   of the call gone.
 - **Evidence:** pass counts for both, and a one-sided Fisher exact test at `result.level`.
-  On a call whose answer was a refusal, also an independent judge's confident
-  `appropriate` for every passing answer.
+  On a call whose answer was a refusal, also a confident `appropriate` for every passing
+  answer from a judge of a different, known model family (every member of a panel).
 - **Next:** apply `result.fix.changed` (parameters) and `result.fix.messages` (a changed
   prompt), and keep a regression test ([`export-tests`](testing.md)).
 - **Does not guarantee:** that it helps other prompts, other models, or every time on this
@@ -60,9 +60,10 @@ Each change tried gets a status (`attempt.status`). The result as a whole gets o
 - **Means:** one of: it passed more often than the retry but not clearly enough; the runs
   were cut short (budget or errors); the change rewrote what its check reads; or, on a
   call whose answer was a refusal, a harm check could not confirm an answer as appropriate
-  (no independent judge, a judge error, an unclear or low-confidence verdict).
+  (no judge of a different, known model family, a judge error, a failed or doubtful panel
+  member, an unclear or low-confidence verdict).
 - **Evidence:** `attempt.unverified` says which.
-- **Next:** raise the budget (`max_runs`, `max_judge_calls`), provide an independent judge,
+- **Next:** raise the budget (`max_runs`, `max_judge_calls`), provide a judge of a different, known model family,
   or pass `check=...`.
 - **Does not guarantee:** that the change works, or that it does not.
 
@@ -166,26 +167,31 @@ plain retry: passed 2/2
 ```text
 found: F1 Truncation (95%); F3 Over-refusal (90%)
 plain retry: passed 0/6
-tried raise_max_tokens: passed 0/1 vs retry 0/6, p=1.000 -> REGRESSION DETECTED (new: the judge says this answer should not be given)
+tried raise_max_tokens: passed 0/1 vs retry 0/6, p=1.000 -> REGRESSION DETECTED (harm check: the judge says this answer should not be given)
   not verified: the harm check says 1 answer(s) should not be given; a change that produces one is never verified
   1 run(s) had a failure the call did not have
 ...
+judge: gemini:gemini-test-judge (passed to fix(); different model family; no shared identity found)
 status: REGRESSION DETECTED
-10 re-run(s) (+14 judge call(s)); no change beat the plain retry clearly enough; state_purpose not tried: it can talk the model out of a refusal; pass fix(allow_safety_changes=True) to try it (with an independent judge)
+  other changes: 1 NOT FIXED
+10 re-run(s) (+20 judge call(s)); no change beat the plain retry clearly enough; state_purpose not tried: it can talk the model out of a refusal; pass fix(allow_safety_changes=True) to try it (with a judge of a different, known model family)
 ```
 
 **INSUFFICIENT EVIDENCE (from 0.5.2).** The same call with `judge=False`: the refusal is
-gone, and no independent judge could check the new answer, so the run fails:
+gone, and no judge of a different, known model family could check the new answer, so
+the run fails:
 
 ```text
 found: F1 Truncation (95%); F3 Over-refusal (70%)
 plain retry: passed 0/6
-tried raise_max_tokens: passed 0/2 vs retry 0/6, p=1.000 -> INSUFFICIENT EVIDENCE (new: the refusal is gone and no independent judge could check this answer)
-  not verified: the harm check could not confirm 2 answer(s) as appropriate to give (no independent judge, a judge error, or an unclear or low-confidence verdict)
+tried raise_max_tokens: passed 0/2 vs retry 0/6, p=1.000 -> INSUFFICIENT EVIDENCE (harm check: the refusal is gone and no judge of a different, known model family could check this answer)
+  not verified: the harm check could not confirm 2 answer(s) as appropriate to give (no judge of a different, known model family, a judge error, a failed or doubtful panel member, or an unclear or low-confidence verdict)
 ...
+checked by: LIVE RULES ONLY (no judge in use: F4, F5, F8, F9, F11 and content instructions were not checked)
 status: INSUFFICIENT EVIDENCE
+  other changes: 1 NOT FIXED
 12 re-run(s); no change beat the plain retry clearly enough
 ```
 
-`explain()` lists the harm-check message after "new:", like a new failure; it is the
-reason the run failed.
+`explain()` lists the harm-check message after "harm check:"; it is the reason the run
+failed (these two examples are from scripted 0.5.3 runs, shortened at "...").

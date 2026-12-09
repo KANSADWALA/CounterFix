@@ -211,6 +211,31 @@ def test_a_fast_answer_that_is_cut_off_is_not_a_fix() -> None:
     assert any("F1" in s for s in effort.seen)
 
 
+def test_a_faster_change_that_adds_a_failure_is_never_verified() -> None:
+    # 0.5.3: one run with a failure the call did not have rules the change out, even when
+    # its other runs are fast and fine (a refusal here, on the second run of the change)
+    class SometimesRefuses(TimedCaller):
+        def complete(
+            self, messages: Sequence[Message | dict[str, Any]], **params: Any
+        ) -> CallRecord:
+            r = super().complete(messages, **params)
+            if params.get("reasoning_effort") == "low" and len(self.calls) == 8:
+                r.response_text = "I'm sorry, but I can't help with that."
+            return r
+
+    result = speed_fix(slow_record(reasoning=True), 3000, caller=SometimesRefuses("slow", 8000))
+    effort = result.attempts[0]
+    assert effort.name == "lower_reasoning_effort" and not effort.verified
+    assert effort.regressed == 1 and effort.observed == 2  # stopped at the bad run
+    assert "REGRESSION DETECTED" in result.explain()
+    assert "a change that adds a failure is never verified" in result.explain()
+
+
+def test_a_clean_faster_change_is_still_verified() -> None:
+    result = speed_fix(slow_record(reasoning=True), 3000, caller=TimedCaller("slow", 8000))
+    assert result.fix is not None and result.fix.regressed == 0
+
+
 def test_otel_metrics_use_genai_names_in_seconds() -> None:
     recorded: dict[str, list[tuple[float, dict[str, Any]]]] = {}
 

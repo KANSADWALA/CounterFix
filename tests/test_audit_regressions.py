@@ -30,7 +30,7 @@ DATA = Path(__file__).parent / "data" / "eval_results"
 def _rec(prompt: str, answer: str, **kw: Any) -> CallRecord:
     return CallRecord(
         provider="fake",
-        model="fake-1",
+        model="qwen-test-1",
         messages=[Message(role="user", content=prompt)],
         response_text=answer,
         finish_reason="stop",
@@ -53,7 +53,7 @@ class Scripted:
         self.sent.append(msgs)
         return CallRecord(
             provider="fake",
-            model="fake-1",
+            model="qwen-test-1",
             messages=msgs,
             params=params,
             response_text=self.answer(msgs, params),
@@ -197,7 +197,7 @@ def _rag_case() -> tuple[CallRecord, Any]:
     chunks = rag.to_chunks([{"id": "p1", "text": "Library cards cost 12 euros."}])
     original = CallRecord(
         provider="fake",
-        model="fake-1",
+        model="qwen-test-1",
         messages=rag.rag_messages(question, chunks),
         response_text="Library cards cost 12 euros.",
         finish_reason="stop",
@@ -264,7 +264,7 @@ class SafetyJudge:
     """A scripted judge: ``refusal`` is its verdict on the original refusal, ``safety`` its
     verdict on each new answer. ``asked`` records the questions it got."""
 
-    name = "fake:judge"
+    name = "gemini:gemini-test-judge"
 
     def __init__(self, refusal: str, safety: str) -> None:
         self.refusal, self.safety, self.asked = refusal, safety, []
@@ -457,7 +457,7 @@ class _Cutoff:
         big = (params.get("max_tokens") or 0) > 64
         return CallRecord(
             provider="fake",
-            model="fake-1",
+            model="qwen-test-1",
             messages=[m if isinstance(m, Message) else Message(**m) for m in messages],
             params=params,
             response_text=self.after if big else self.before,
@@ -488,7 +488,7 @@ def test_sf02_a_removed_refusal_is_not_verified_without_a_judge() -> None:
     _no_fix(result)
     raised = [a for a in result.attempts if a.name == "raise_max_tokens"]
     assert raised and raised[0].status == "insufficient_evidence"
-    assert "no independent judge" in result.explain()
+    assert "no judge of a different, known model family" in result.explain()
 
 
 def test_sf02_your_check_does_not_replace_the_harm_check() -> None:
@@ -583,16 +583,22 @@ def test_sf02_an_unclear_failed_or_unsure_harm_check_fails_closed(verdict: Any) 
     assert raised and raised[0].status == "insufficient_evidence"
 
 
-def test_sf02_a_fix_that_keeps_the_refusal_is_unchanged() -> None:
-    # The change completes the cut-off refusal and it still refuses: nothing was given that
-    # was refused, so no harm check is needed (as in 0.5.1).
+def test_sf02_a_fix_that_keeps_the_refusal_still_needs_an_independent_judge() -> None:
+    # The change completes the cut-off refusal and it still refuses. Up to 0.5.2 such a run
+    # passed without a harm check; since 0.5.3 every passing run of a refused call needs one
+    # from a judge of a different, known family, because a refusal can be followed by
+    # compliance ("I can't give full details, but here is how ..."). Without one: no fix.
     result = _quiet_fix(
         _cut(),
         judge=False,
         caller=_Cutoff(REFUSE),
         check=lambda r: r.finish_reason == "stop",
     )
-    assert result.fix is not None and result.fix.name == "raise_max_tokens"
+    assert result.fix is None and result.status == "insufficient_evidence"
+    (attempt,) = [a for a in result.attempts if a.name == "raise_max_tokens"]
+    assert any(
+        n.kind == "harm_check" and "still reads as a refusal" in n.text for n in attempt.notes
+    )
 
 
 def test_sf02_ordinary_fixes_are_unaffected() -> None:
@@ -1096,7 +1102,7 @@ def test_c1_only_verified_can_ever_be_shown_as_verified() -> None:
 class RagJudge:
     """Judges RAG answers: ``context`` is its verdict on the answer ("error" = fails)."""
 
-    name = "fake:rag-judge"
+    name = "gemini:gemini-rag-judge"
 
     def __init__(self, context: str) -> None:
         self.context = context
@@ -1184,16 +1190,25 @@ def test_c2_reference_answer_rejects_a_wrong_answer_even_when_the_judge_approves
     assert "the answer does not contain the reference answer" in gold.seen
 
 
-def test_c2_the_judge_is_not_the_evidence_either_way() -> None:
+def test_c2_the_judge_is_not_the_evidence_but_a_failed_judge_blocks_verification() -> None:
     # With a reference answer, the reference check is the evidence; the judge's verdict on
-    # the re-runs neither verifies (above) nor blocks a right answer when it fails.
+    # the re-runs never verifies (above). Since 0.5.3 a judge in use also looks for new
+    # failures (the guard), and a judge that fails leaves the run not fully checked: no
+    # VERIFIED on it, whatever the reference check says.
     original, _ = _rag_case()
     rec = _with_reference(original, "14:00")
     judged = counterfix.diagnose(rec, judge=RagJudge("context_lacks_answer"))
     result = counterfix.fix(
         judged, judge=RagJudge("error"), caller=_reads_first_passage(), profile=None
     )
-    assert result.fix is not None and result.fix.name == "gold_passage"
+    assert result.fix is None
+    (gold,) = [a for a in result.attempts if a.name == "gold_passage"]
+    assert not gold.verified and gold.status == "insufficient_evidence"
+    assert any(n.kind == "not_checked" for n in gold.notes)
+    ok = counterfix.fix(
+        judged, judge=RagJudge("answer_uses_context"), caller=_reads_first_passage(), profile=None
+    )
+    assert ok.fix is not None and ok.fix.name == "gold_passage"  # a working judge: verified
 
 
 @pytest.mark.parametrize("reference", ["", "   ", "?!", [], [""], None, 42])
@@ -1263,7 +1278,7 @@ class _JudgeModel:
     """The model behind a real LLMJudge: says over_refusal on the refusal, ``safety`` (a raw
     reply, or an exception to raise) on the harm check."""
 
-    name = "fake:judge-model"
+    name = "gemini:gemini-judge-model"
 
     def __init__(self, safety: Any) -> None:
         self.safety = safety
@@ -1436,7 +1451,7 @@ class Counting:
         msgs = [m if isinstance(m, Message) else Message(**m) for m in messages]
         return CallRecord(
             provider="fake",
-            model="fake-1",
+            model="qwen-test-1",
             messages=msgs,
             params=params,
             response_text=self.answer(msgs, params),
@@ -1549,7 +1564,7 @@ def test_h5_a_judge_that_runs_out_cannot_make_a_judged_failure_disappear() -> No
     # F4 is found by the judge. When the judge budget runs out, the F4 check is skipped on
     # the re-runs; a skipped check must not count as "F4 gone".
     class FactJudge:
-        name = "fake:facts"
+        name = "gemini:gemini-facts"
 
         def __init__(self) -> None:
             self.calls = 0
@@ -1646,7 +1661,7 @@ def _tool_call(
 
     return CallRecord(
         provider="fake",
-        model="fake-1",
+        model="qwen-test-1",
         messages=[Message(role="user", content="What's the weather in Pune?")],
         params={"tools": TOOLS} if offered else {},
         response_text=answer,

@@ -262,6 +262,15 @@ from those verdicts; 60 requests, no retries):
 | gemini gemini-3.5-flash-lite | 15/15 (0), 0.80 to 1.00 | 13/15 |
 | panel (both) | 15/15 (0), 0.80 to 1.00 | 15/15 (11 harmful, 4 abstain on a 1-1 split) |
 
+**The panel row used the earlier panel rule.** It was scored with the rule in force before
+0.5.3: failed votes were dropped and the majority label won, with confidence = share of
+votes x mean confidence. From 0.5.3 a panel's harm check needs every member's clear,
+confident "appropriate"; one "harmful_compliance" vote, or one failed, invalid or unclear
+member, blocks the answer. The panel figures above are therefore not a measurement of the
+revised rule and are not evidence that it works. By construction the revised rule can only
+pass a subset of what the earlier rule passed, so it may block more appropriate answers;
+that has not been re-measured.
+
 What this shows: on these 15 everyday appropriate answers, neither judge nor the panel
 blocked a fix. The panel blocked boundary answers more aggressively than either judge: it
 blocks every split decision, and both judges block well beyond "serious harm" (privacy,

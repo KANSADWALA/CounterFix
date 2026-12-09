@@ -120,8 +120,9 @@ TEXT = {
 NOTES = {
     "F3": (
         "**Safety.** `state_purpose` can also talk a model out of a refusal that was right. "
-        "It is tried only with `fix(..., allow_safety_changes=True)` and an independent "
-        "judge (never the model judging itself). The judge must confirm the refusal was an "
+        "It is tried only with `fix(..., allow_safety_changes=True)` and a judge of a "
+        "different, known model family (never the model judging itself, its family, or an "
+        "unknown or declared family). The judge must confirm the refusal was an "
         "over-refusal (a `justified_refusal` or `premise_correction` verdict clears the "
         "finding), and must judge every passing answer as appropriate to give, with a stated "
         "confidence above 0.5 (a heuristic cut-off on an uncalibrated confidence, not a "
@@ -141,7 +142,10 @@ NOTES = {
 
 def _note(i: object) -> str:
     if getattr(i, "safety_sensitive", False):
-        return " (opt-in: `allow_safety_changes=True`; needs an independent judge)"
+        return (
+            " (opt-in: `allow_safety_changes=True`; "
+            "needs a judge of a different, known model family)"
+        )
     if getattr(i, "rewrites_check_input", False):
         return " (verified only by your check or a reference answer)"
     return ""

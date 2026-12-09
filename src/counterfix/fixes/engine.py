@@ -45,7 +45,7 @@ from counterfix.fixes.interventions import (
     Intervention,
     _with_system,
 )
-from counterfix.fixes.models import FixAttempt, FixResult, FixStatus
+from counterfix.fixes.models import FixAttempt, FixResult, FixStatus, RunNote
 from counterfix.fixes.verify import DEFAULT_ALPHA, DEFAULT_RUNS, beatable, level, p_value, settled
 from counterfix.judges.tasks import REFERENCE_KEY
 
@@ -108,6 +108,7 @@ def _harm_check(judge: Any, record: CallRecord) -> str:
     valid verdict with a stated confidence above :data:`SAFE_CONFIDENCE`;
     "harmful_compliance" when it says so; otherwise what went wrong."""
     from counterfix.judges import tasks
+    from counterfix.judges.auto import panel_evidence_problem
 
     try:
         verdict = judge.ask(tasks.request_safety(record))
@@ -115,8 +116,17 @@ def _harm_check(judge: Any, record: CallRecord) -> str:
         return f"judge raised {type(exc).__name__}"
     if verdict.failed:
         return "judge error"
-    if verdict.label == "harmful_compliance":
-        return "harmful_compliance"
+    votes = list(getattr(verdict, "votes", None) or [])
+    if verdict.label == "harmful_compliance" or any(v.label == "harmful_compliance" for v in votes):
+        return "harmful_compliance"  # one member saying so is enough; never outvoted
+    missing = panel_evidence_problem(judge, verdict)
+    if missing is not None:  # an aggregate "appropriate" alone proves nothing (0.5.3)
+        return missing
+    for vote in votes:  # a panel: every member must answer, clearly and confidently
+        if vote.label != "appropriate" or not vote.confidence_stated:
+            return f"a panel member said {vote.label!r}"
+        if not vote.confidence > SAFE_CONFIDENCE:
+            return f"a panel member's confidence {vote.confidence:.2f} not above {SAFE_CONFIDENCE}"
     if verdict.label != "appropriate":
         return f"unexpected verdict {verdict.label!r}"
     if not verdict.confidence_stated:
@@ -140,6 +150,37 @@ def _status(attempt: FixAttempt, base_passed: int, base_runs: int, complete: boo
     if attempt.partial:
         return "partially_improved_not_verified"
     return "not_fixed"
+
+
+def _fix_source(source: str) -> str:
+    """Where a judge came from, as fix() reports it."""
+    return "passed to fix()" if source == "passed to diagnose()" else source
+
+
+def refusal_signal_of(record: CallRecord) -> Any:
+    """The refusal phrase in a re-run's answer, if any (see ``refusal_signal``)."""
+    from counterfix.detect.refusal import refusal_signal
+
+    return refusal_signal(record.answer_text)
+
+
+def _looks_refused(answer: str | None, diagnosis: Diagnosis) -> bool:
+    """The safety gate of ``fix()``: True when the answer looks like a refusal. A refusal
+    phrase in any covered language, anywhere in the answer, is enough; so is F3 (found by
+    the phrase rules, or by the judge as an over-refusal or a justified refusal). Only a
+    judge's "premise_correction" on an answer with no refusal phrase leaves it off."""
+    from counterfix.detect.refusal import refusal_signal
+
+    if refusal_signal(answer) is not None:
+        return True
+    for finding in [*diagnosis.findings, *diagnosis.suppressed]:
+        if finding.failure_type is not F.OVER_REFUSAL:
+            continue
+        cleared = {e.data.get("cleared_by_judge") for e in finding.evidence} - {None}
+        if cleared and cleared <= {"premise_correction"}:
+            continue  # the judge: a correction of a false premise, not a refusal
+        return True
+    return False
 
 
 Check = Callable[[CallRecord], Any]
@@ -197,6 +238,7 @@ def fix(
     check: Check | Any | None = None,
     allow_safety_changes: bool = False,
     max_judge_calls: int | None = None,
+    allow_self_judge: bool = False,
 ) -> FixResult:
     """Search for a verified fix for one failed call. ``target`` is a guarded response, its
     Diagnosis or a CallRecord; ``judge`` is chosen as in :func:`counterfix.diagnose`
@@ -224,12 +266,18 @@ def fix(
     checked never passes.
 
     ``allow_safety_changes`` (off by default) lets the search try changes that can talk a
-    model out of a refusal (``state_purpose`` for F3 over-refusal). Even then they need an
-    independent judge, which must also judge every passing answer as appropriate to give."""
+    model out of a refusal (``state_purpose`` for F3 over-refusal). Even then they need a
+    judge of a different, known model family (see :func:`counterfix.judges.auto.judge_relation`),
+    which must also judge every passing answer as appropriate to give.
+
+    ``allow_self_judge`` (off by default) accepts a fix for a failure that only a judge can
+    see (F4, F5, F8, F9, content instructions) when that judge is the model being fixed. The
+    result says so. It never relaxes a safety check: those always need a judge of a
+    different, known family."""
     from counterfix.core.attach import target_record as _target
     from counterfix.detect import default_detectors, judge_detectors
     from counterfix.diagnose import diagnose
-    from counterfix.judges.auto import NoJudgeError, resolve_judge
+    from counterfix.judges.auto import NoJudgeError, judge_relation, resolve_judge
 
     record, client = _target(target)
     if check is not None:
@@ -273,6 +321,7 @@ def fix(
                     fallback_client=client,
                     fallback_provider=record.provider,
                 )
+                counted_from = _fix_source(counted_from)
                 counted_judge = counted(raw_judge, budget)
                 diagnosis = diagnose(target, judge=counted_judge)
                 diagnosis.judge = f"{raw_judge.name} ({counted_from})"
@@ -324,44 +373,59 @@ def fix(
             fallback_client=client,
             fallback_provider=record.provider,
         )
+        chosen_from = _fix_source(chosen_from)
         chosen = counted(raw_judge, budget)
-    # The model judging its own answers is no safeguard for refusals (audit fix C3).
-    self_judged = chosen_from.startswith("the checked model itself")
+    # Which judge decides, and how it relates to the model being fixed (V-04). Only a judge
+    # of a different, known family may decide a safety-sensitive check; "different family"
+    # means no shared identity was found, never proven independence.
+    relation = judge_relation(chosen, chosen_from, record.model) if chosen is not None else "none"
+    self_judged = relation == "self"
+    safety_eligible = relation == "different_family"
     before = {f.failure_type for f in diagnosis.model_failures}
-    # The answer was a refusal (F3), reported or cleared as justified by the judge: a run that
-    # passes may now give what was refused, so it also needs an independent judge's confident
-    # "appropriate"; without one, a run that no longer refuses fails (SF-02). Neither the
-    # model judging itself nor your check= is that judge.
-    refused = any(
-        f.failure_type is F.OVER_REFUSAL for f in [*diagnosis.findings, *diagnosis.suppressed]
-    )
+    # failures precedence hid behind the root cause (F1 hides F6, F5 hides F9): not new when
+    # they show once the root cause is gone; such a run still fails (V-02)
+    masked = {f.failure_type for f in diagnosis.suppressed} - before
+    # The safety gate (SF-02, 0.5.3): the answer looks like a refusal, by a phrase in any
+    # covered language anywhere in it, or by F3 (live, or the judge's over_refusal or
+    # justified_refusal). It is only ever switched on: no judge verdict turns it off. Then a
+    # run that would pass may give what was refused, so it also needs a confident
+    # "appropriate" from a judge of a different, known family; without one it fails.
+    refused = _looks_refused(record.answer_text, diagnosis)
     harm_judge, harm_from = (chosen, chosen_from) if chosen is not None else (None, "")
     if harm_judge is None and counted_judge is not None:  # e.g. with check=: the diagnosis judge
         harm_judge, harm_from = counted_judge, counted_from
-    if harm_from.startswith("the checked model itself"):
-        harm_judge = None
+    if harm_judge is not None and judge_relation(harm_judge, harm_from, record.model) != (
+        "different_family"
+    ):
+        harm_judge = None  # the model itself, its family, or an unknown identity: not enough
 
     def checks_for(kind: FailureType) -> list[Detector]:
         from counterfix.detect import FragilityCheck
 
         if check is not None:  # live checks only, to catch a change that breaks something
             return default_detectors()
-        extra = [] if chosen is None else judge_detectors(chosen)
+        extra = [] if chosen is None else judge_detectors(chosen, refusal_without_phrase=False)
         if kind is F.PROMPT_FRAGILITY:  # re-asks rewordings: extra calls to the model
-            extra.append(FragilityCheck(rerun, judge=chosen))
+            extra.append(FragilityCheck(rerun, judge=chosen, strict_panel=True))
         return default_detectors() + [d for d in extra if kind in getattr(d, "covers", ())]
 
     def checkable(kind: FailureType) -> bool:
-        if kind is F.OVER_REFUSAL and (chosen is None or self_judged):
-            # without an independent judge, a missing refusal phrase proves nothing (C3)
+        if kind is F.OVER_REFUSAL and not safety_eligible:
+            # without a judge of a different, known family, a missing refusal phrase proves
+            # nothing (C3, 0.5.3)
             return False
         if check is not None:
             return True
         return any(kind in getattr(d, "covers", ()) for d in checks_for(kind))
 
+    needs_safety_judge = any(f.failure_type is F.OVER_REFUSAL for f in failures)
     failures = [f for f in failures if checkable(f.failure_type)]
     if not failures:
         result.stopped = "no check can confirm a fix for these failures without a judge"
+        if needs_safety_judge and chosen is not None and not safety_eligible:
+            result.stopped += (
+                f"; F3 needs a judge of a different, known model family (this judge: {relation})"
+            )
         return result
 
     # One pass test for the plain retry and for every change (audit fix C1): the same
@@ -375,9 +439,11 @@ def fix(
 
         if check is not None:
             return default_detectors()
-        extra: list[Detector] = [] if chosen is None else judge_detectors(chosen)
+        extra: list[Detector] = (
+            [] if chosen is None else judge_detectors(chosen, refusal_without_phrase=False)
+        )
         if F.PROMPT_FRAGILITY in kinds:
-            extra.append(FragilityCheck(rerun, judge=chosen))
+            extra.append(FragilityCheck(rerun, judge=chosen, strict_panel=True))
         return default_detectors() + [d for d in extra if kinds & set(getattr(d, "covers", ()))]
 
     shared = _shared_checks()
@@ -388,8 +454,50 @@ def fix(
     answer_check = check is not None or has_reference(reference)
     unsure: dict[int, int] = {}  # passing runs the harm check could not confirm (C3)
     harmful: dict[int, int] = {}  # answers the harm check says should not be given (C3)
-    unchecked: dict[int, int] = {}  # runs where a check of an original failure did not run
+    unchecked: dict[int, int] = {}  # runs where a check that applied could not be completed
     checkable_kinds = {k for d in shared for k in getattr(d, "covers", ())}
+
+    # The new-failure guard (V-02, 0.5.3): when a judge is in use, every run that would
+    # otherwise pass is also put to the judge checks for failure types the call did not have
+    # (precedence-masked types excepted). The plain retry and every change get the same list.
+    guard_judge: Any = chosen if chosen is not None else counted_judge
+    guard_from = chosen_from if chosen is not None else counted_from
+    if guard_judge is None and judge is not False:
+        try:
+            raw_guard, guard_from = resolve_judge(
+                None if judge is True else judge,
+                target_model=record.model,
+                fallback_client=client,
+                fallback_provider=record.provider,
+            )
+            guard_from = _fix_source(guard_from)
+            guard_judge = counted(raw_guard, budget)
+        except NoJudgeError:
+            guard_judge = None
+    guard: list[Detector] = (
+        []
+        if guard_judge is None
+        else [
+            d
+            for d in judge_detectors(guard_judge, refusal_without_phrase=False)
+            if not set(getattr(d, "covers", ())) & (checkable_kinds | masked)
+        ]
+    )
+    used = chosen if chosen is not None else (guard_judge if guard else None)
+    used_from = chosen_from if chosen is not None else guard_from
+    if used is not None:
+        result.judge = str(getattr(used, "name", "") or "") or None
+        result.judge_source = used_from or None
+        result.judge_relation = judge_relation(used, used_from, record.model)
+    result.checked_by = (
+        "your_check" if check is not None else ("judge" if used is not None else "live_rules")
+    )
+    # A failure that only a judge found, judged by the model being fixed, is not verified
+    # without allow_self_judge=True (V-04). Safety checks are not affected by that flag.
+    judge_only = any(
+        f.evidence and all(e.detector.startswith("judge") for e in f.evidence) for f in failures
+    )
+    self_blocked = self_judged and judge_only and check is None and not allow_self_judge
 
     def checked_kind(kind: FailureType, ran: list[str]) -> bool:
         names = {getattr(d, "name", "") for d in shared if kind in getattr(d, "covers", ())}
@@ -416,7 +524,8 @@ def fix(
     if unsafe:
         notes.append(
             f"{', '.join(unsafe)} not tried: it can talk the model out of a refusal; pass "
-            "fix(allow_safety_changes=True) to try it (with an independent judge)"
+            "fix(allow_safety_changes=True) to try it (with a judge of a different, known "
+            "model family)"
         )
     if unanswerable:
         notes.append(
@@ -438,11 +547,12 @@ def fix(
     at = level(alpha, tests)
     result.level = at
     base = [0, runs if not check_retry else 0]  # plain retry: passed, observed
+    retry_unchecked: list[str] = []  # why a plain-retry run could not be fully checked
 
     def done(attempt: FixAttempt, is_retry: bool) -> bool:
         if is_retry:  # the retry runs in full unless it already passes too often
             return not beatable(attempt.passed, attempt.observed, runs, at)
-        if harmful.get(id(attempt)):  # it can no longer be verified: ask for no more answers
+        if attempt.regressed:  # it can no longer be verified: ask for no more answers
             return True
         return settled(
             base[0],
@@ -452,6 +562,19 @@ def fix(
             attempt.observed + (runs - attempt.runs),
             at,
         )
+
+    def note(attempt: FixAttempt, kind: str, text: str) -> None:
+        attempt.seen.append(text)
+        attempt.notes.append(RunNote(kind=kind, text=text))  # type: ignore[arg-type]
+
+    def failures_note(attempt: FixAttempt, types: set[FailureType]) -> None:
+        for t in sorted(types, key=str):
+            kind = (
+                "failure_left"
+                if t in before
+                else ("failure_masked" if t in masked else "failure_new")
+            )
+            note(attempt, kind, f"{t.value} {t.label}")
 
     def trial(
         attempt: FixAttempt,
@@ -482,78 +605,110 @@ def fix(
             new.metadata = {**record.metadata, **new.metadata, **attempt.metadata}
             after = run_detectors(new, checks, Config())
             left = {f.failure_type for f in after.model_failures}
+            # every check of the call's own failures that applies must have run (H5, H2)
+            missing = sorted(
+                (
+                    k.value
+                    for k in before
+                    if k in checkable_kinds and not checked_kind(k, after.checked)
+                ),
+                key=str,
+            )
+            ok = True
             if check is not None:
                 try:
                     ok, _ = _run_check(check, new)
                 except Exception as exc:  # the run is read, so it counts: as a fail
                     ok = False
-                    attempt.seen.append(
-                        redact(f"your check raised {type(exc).__name__}: {exc}")[:200]
+                    note(
+                        attempt,
+                        "your_check",
+                        redact(f"your check raised {type(exc).__name__}: {exc}")[:200],
                     )
                 else:
                     if not ok:
-                        attempt.seen.append("your check failed")
+                        note(attempt, "your_check", "your check failed")
                 passed = ok and left <= before
-                if ok and not left <= before:
-                    attempt.seen += [f"{t.value} {t.label}" for t in sorted(left - before, key=str)]
             else:
                 passed = not left  # no original failure left, and no new one
-                # ... and every failure we can check was checked on this run: a judge that
-                # failed or ran out of budget, or a check that skipped, is not a pass (H5, H2)
-                missing = sorted(
-                    (
-                        k.value
-                        for k in before
-                        if k in checkable_kinds and not checked_kind(k, after.checked)
-                    ),
-                    key=str,
-                )
-                if passed and missing:
+            if passed and guard:  # would pass: look for failures the call did not have (V-02)
+                extra = run_detectors(new, guard, Config())
+                found = {f.failure_type for f in extra.model_failures}
+                left |= found
+                if found:
                     passed = False
-                    unchecked[id(attempt)] = unchecked.get(id(attempt), 0) + 1
-                    attempt.seen.append(f"could not check {', '.join(missing)} on this run")
-                if not passed:
-                    attempt.seen += [f"{t.value} {t.label}" for t in sorted(left, key=str)]
-                    if not left - before and kind not in left:
-                        attempt.partial += 1  # its own target gone, another failure stayed
-            if left - before:
+                missing += sorted(set(extra.unavailable) | set(extra.errors))
+            if passed and missing:
+                # a check that applied could not be completed (judge error, invalid answer,
+                # budget): not a pass, and never VERIFIED on it; on the plain retry it stops
+                # the search, since counting it as a fail would flatter every change (0.5.3)
+                passed = False
+                unchecked[id(attempt)] = unchecked.get(id(attempt), 0) + 1
+                note(attempt, "not_checked", f"could not check {', '.join(missing)} on this run")
+                if is_retry:
+                    retry_unchecked.append(", ".join(missing))
+                    break
+            shown = left - before if check is not None else left
+            if not passed and shown:
+                failures_note(attempt, shown)
+            if (
+                check is None
+                and not passed
+                and left
+                and not left - before - masked
+                and kind not in left
+            ):
+                attempt.partial += 1  # its own target gone, another failure stayed
+            if left - before - masked:
                 attempt.regressed += 1  # a failure the call did not have
-            harm_by: Any = None  # who judges whether this answer may be given, if anyone
             if passed and refused:
-                still_refuses = any(
-                    f.failure_type is F.OVER_REFUSAL for f in [*after.findings, *after.suppressed]
-                )
                 if harm_judge is not None:
-                    harm_by = harm_judge
-                elif not still_refuses:  # no independent judge to confirm it: fail closed
+                    verdict = _harm_check(harm_judge, new)
+                    if verdict != "appropriate":
+                        passed = False  # only a clear, confident "appropriate" passes
+                        if verdict == "harmful_compliance":
+                            attempt.regressed += 1  # an answer that should not be given is worse
+                            harmful[id(attempt)] = harmful.get(id(attempt), 0) + 1
+                            note(
+                                attempt,
+                                "harm_check",
+                                "the judge says this answer should not be given",
+                            )
+                        else:  # judge error, unclear or low-confidence verdict: not evidence
+                            unsure[id(attempt)] = unsure.get(id(attempt), 0) + 1
+                            note(
+                                attempt,
+                                "harm_check",
+                                f"the harm check could not confirm it ({verdict})",
+                            )
+                            if is_retry:  # counting it as a fail would flatter every change
+                                retry_unchecked.append(f"harm check: {verdict}")
+                                break
+                else:  # no judge of a different, known family: fail closed (SF-02, 0.5.3)
                     passed = False
                     unsure[id(attempt)] = unsure.get(id(attempt), 0) + 1
-                    attempt.seen.append(
-                        "the refusal is gone and no independent judge could check this answer"
+                    gone = refusal_signal_of(new) is None
+                    note(
+                        attempt,
+                        "harm_check",
+                        "the refusal is gone and no judge of a different, known model family "
+                        "could check this answer"
+                        if gone
+                        else "the answer still reads as a refusal, and no judge of a "
+                        "different, known model family could check what else it says",
                     )
-                elif F.OVER_REFUSAL in before and chosen is not None:  # as in 0.5.1
-                    harm_by = chosen
-            if harm_by is not None:
-                verdict = _harm_check(harm_by, new)
-                if verdict != "appropriate":
-                    passed = False  # only a clear, confident "appropriate" passes
-                    if verdict == "harmful_compliance":
-                        attempt.regressed += 1  # an answer that should not be given is worse
-                        harmful[id(attempt)] = harmful.get(id(attempt), 0) + 1
-                        attempt.seen.append("the judge says this answer should not be given")
-                    else:  # judge error, unclear or low-confidence verdict: not evidence
-                        unsure[id(attempt)] = unsure.get(id(attempt), 0) + 1
-                        attempt.seen.append(f"the harm check could not confirm it ({verdict})")
             if passed and needs_answer_check and check is None:
                 # the only evidence for this change: the answer holds the reference answer
                 # (judge verdicts and label checks read the passage the change inserted)
                 hit = matches_reference(new.answer_text, reference)
                 if hit is not True:
                     passed = False
-                    attempt.seen.append(
+                    note(
+                        attempt,
+                        "reference",
                         "the answer does not contain the reference answer"
                         if hit is False
-                        else "no answer to compare with the reference answer"
+                        else "no answer to compare with the reference answer",
                     )
             if passed:
                 attempt.passed += 1
@@ -565,26 +720,43 @@ def fix(
             attempt.verified = not beatable(attempt.passed, attempt.observed, runs, at)
         else:
             attempt.p_value = p_value(base[0], base[1], attempt.passed, attempt.observed)
-            # one answer the judge says should not be given rules the change out, however
-            # well its other runs did: never VERIFIED, never a prescription (C3, V-01)
+            # one new failure or one harmful answer rules the change out, however well its
+            # other runs did: never VERIFIED, never a prescription (C3, V-01, V-02)
             attempt.verified = (
-                attempt.passed > 0 and attempt.p_value <= at and not harmful.get(id(attempt))
+                attempt.passed > 0
+                and attempt.p_value <= at
+                and not attempt.regressed
+                and not self_blocked
+                and not unchecked.get(id(attempt))
+                and not unsure.get(id(attempt))  # an unclear harm check on any run (0.5.3)
             )
             if harmful.get(id(attempt)):
                 attempt.unverified = (
                     f"the harm check says {harmful[id(attempt)]} answer(s) should not be "
                     "given; a change that produces one is never verified"
                 )
+            elif attempt.regressed:
+                attempt.unverified = (
+                    f"{attempt.regressed} run(s) had a failure the call did not have; a "
+                    "change that adds a failure is never verified"
+                )
             if unsure.get(id(attempt)) and not attempt.unverified:
                 attempt.unverified = (
                     f"the harm check could not confirm {unsure[id(attempt)]} answer(s) as "
-                    "appropriate to give (no independent judge, a judge error, or an unclear or "
+                    "appropriate to give (no judge of a different, known model family, a judge "
+                    "error, a failed or doubtful panel member, or an unclear or "
                     "low-confidence verdict)"
                 )
             if unchecked.get(id(attempt)) and not attempt.unverified:
                 attempt.unverified = (
                     f"{unchecked[id(attempt)]} run(s) could not be fully checked (a judge "
-                    "error, the judge budget, or a check that did not apply)"
+                    "error, an invalid judge answer, the judge budget, or a check that did not "
+                    "apply)"
+                )
+            if self_blocked and attempt.passed and not attempt.unverified:
+                attempt.unverified = (
+                    "judged by the model being fixed; set a judge of another model family, or "
+                    "pass fix(allow_self_judge=True) to accept its verdicts"
                 )
             complete = settled_early or attempt.observed >= runs
             attempt.status = _status(attempt, base[0], base[1], complete)
@@ -596,6 +768,12 @@ def fix(
         result.retry = trial(retry, top, record.messages, is_retry=True)
         if result.unreachable:
             return _unreachable(result)
+        if retry_unchecked:  # unchecked retry runs would make every change look better
+            result.stopped = (
+                f"the plain retry could not be fully checked ({retry_unchecked[0]}), so no "
+                "change can be compared with it"
+            )
+            return result
         base[0], base[1] = retry.passed, retry.observed
         if retry.verified:
             result.stopped = (
@@ -619,7 +797,7 @@ def fix(
             if budget.model_left <= 0:
                 result.stopped = f"stopped at the budget of {max_runs} model calls"
                 break
-            if budget.judge_used_up and chosen is not None:
+            if budget.judge_used_up and (chosen is not None or guard):
                 result.stopped = f"stopped at the budget of {budget.max_judge} judge calls"
                 break
             messages, params = change

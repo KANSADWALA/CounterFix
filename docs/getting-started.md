@@ -147,7 +147,8 @@ prompt changed). Every other outcome: [Reading a fix result](statuses.md).
 To decide what "passing" means yourself, pass your own test:
 `counterfix.fix(response, check=my_check)`. See [Fix with your own test](your-check.md).
 Your check is not a safety judge: on a call whose answer was a refusal, a change that
-removes the refusal also needs an independent judge (from 0.5.2;
+removes the refusal also needs a judge of a different, known model family (from 0.5.2;
+the family rule from 0.5.3;
 [Safety of fixes](safety-overview.md)).
 
 ## Command line

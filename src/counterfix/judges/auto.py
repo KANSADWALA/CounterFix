@@ -24,7 +24,7 @@ import re
 import urllib.request
 import warnings
 from collections.abc import Sequence
-from typing import Any, cast
+from typing import Any, Literal, NamedTuple, cast
 
 from counterfix.judges.base import Judge
 
@@ -68,21 +68,51 @@ class SelfJudgeWarning(UserWarning):
     """The model being checked is also its own judge (less reliable)."""
 
 
-def configure(*, judge: JudgeChoice | None = None) -> None:
+class _Unset:
+    """The default of ``configure(judge=...)``: leave the configured judge as it is."""
+
+    def __repr__(self) -> str:
+        return "<unchanged>"
+
+
+_UNSET: Any = _Unset()
+
+
+def configure(
+    *,
+    judge: JudgeChoice | None = _UNSET,
+    model_families: dict[str, str] | None = None,
+) -> None:
     """Set the judge counterfix uses for judge checks, once per process.
 
     ``judge`` is a spec such as ``"groq:qwen/qwen3.8-27b"`` or ``"ollama:qwen2.5:7b"``, a
     list of specs (a voting panel; three model families recommended), or any object with
-    ``name`` and ``ask(task)``. ``None`` goes back to automatic detection.
+    ``name`` and ``ask(task)``. ``None`` goes back to automatic detection; leaving it out
+    keeps the judge already configured.
+
+    ``model_families`` declares the family of models counterfix does not recognise, e.g.
+    ``{"acme-support-v3": "llama"}`` for a fine-tuned Llama. A declaration can only make
+    the judge rules stricter: it lets counterfix see that a judge shares a family with the
+    model being fixed. It never makes a judge count as "different_family" (see
+    :func:`judge_relation`). ``{}`` clears the declarations; ``None`` leaves them as they are.
     """
     global _configured
-    if (
-        judge is not None
-        and not isinstance(judge, str | list | tuple)
-        and not hasattr(judge, "ask")
-    ):
-        raise TypeError("judge must be a 'provider:model' spec, a list of specs, or a Judge")
-    _configured = judge
+    if judge is not _UNSET:
+        if (
+            judge is not None
+            and not isinstance(judge, str | list | tuple)
+            and not hasattr(judge, "ask")
+        ):
+            raise TypeError("judge must be a 'provider:model' spec, a list of specs, or a Judge")
+        _configured = judge
+    if model_families is not None:
+        if not isinstance(model_families, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
+            for k, v in model_families.items()
+        ):
+            raise TypeError("model_families must map model names to family names (strings)")
+        _declared.clear()
+        _declared.update({normalise_model(k): v.strip().lower() for k, v in model_families.items()})
 
 
 def family(model: str) -> str:
@@ -92,6 +122,204 @@ def family(model: str) -> str:
         if re.search(rf"(?<![a-z]){name}", lowered):
             return name
     return lowered
+
+
+# Judge identity (0.5.3). counterfix cannot prove that a judge is independent of the model
+# it judges: it can only fail to find a shared identity. Families are grouped by maker, so
+# models from one lab (Gemini and Gemma, Mistral and Mixtral) are never "different_family".
+MAKERS: dict[str, str] = {
+    "qwen": "alibaba",
+    "gemma": "google",
+    "gemini": "google",
+    "gpt": "openai",
+    "llama": "meta",
+    "mistral": "mistral",
+    "mixtral": "mistral",
+    "claude": "anthropic",
+    "deepseek": "deepseek",
+    "phi": "microsoft",
+    "allam": "sdaia",
+    "kimi": "moonshot",
+    "granite": "ibm",
+    "command": "cohere",
+}
+_PROVIDER_PREFIXES = ("groq", "gemini", "ollama", "openai", "openrouter", "anthropic")
+_DATE_SUFFIX = re.compile(r"-(?:\d{4}-\d{2}-\d{2}|\d{8}|\d{4})$")
+_declared: dict[str, str] = {}  # normalised model name -> declared family (configure())
+
+JudgeRelation = str
+"""One of "self", "same_family", "unknown", "different_family" or "none" (no judge)."""
+RELATION_RANK = {"self": 0, "same_family": 1, "unknown": 2, "different_family": 3}
+
+
+def normalise_model(model: str) -> str:
+    """A model name reduced to what identifies the model: lower case, without a known
+    provider prefix ("groq:"), an endpoint ("@http://..."), a ":latest" / ":free" tag or a
+    date suffix ("-2024-07-18"). Ollama tags such as "qwen2.5:3b" are kept."""
+    name = model.strip().lower().split("@", 1)[0]
+    head, sep, rest = name.partition(":")
+    if sep and head in _PROVIDER_PREFIXES:
+        name = rest
+    for tag in (":latest", ":free"):
+        if name.endswith(tag):
+            name = name[: -len(tag)]
+    return _DATE_SUFFIX.sub("", name)
+
+
+def _same_model(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    return a.rsplit("/", 1)[-1] == b.rsplit("/", 1)[-1]  # "meta-llama/x" is "x"
+
+
+class ModelIdentity(NamedTuple):
+    """What a model name says about its maker (see :func:`model_identity`)."""
+
+    makers: frozenset[str]
+    """Makers from family names in the name, plus a declared family."""
+    trusted: bool
+    """Whether it can support a "different_family" relation."""
+    conflicting: bool
+    """A declared family that the name contradicts (name says one maker, declaration
+    another): neither can be relied on."""
+
+
+def model_identity(model: str) -> ModelIdentity:
+    """The makers a model name points to and how far they can be relied on.
+
+    Makers come from known family names anywhere in the name (as whole words) and from a
+    family declared with ``configure(model_families=...)``. ``trusted`` only when the name
+    itself starts with a known family (its last path segment, e.g. "llama-3.3-70b") and
+    nothing was declared: a declaration never establishes "different_family", and a family
+    name in the middle of a custom name ("acme-command-tuned") may be branding.
+    ``conflicting`` when a declaration names a maker the name does not: then the model's
+    identity is unknown (see :func:`model_relation`)."""
+    name = normalise_model(model)
+    last = name.rsplit("/", 1)[-1]
+    from_name = {MAKERS[f] for f in FAMILIES if re.search(rf"(?<![a-z]){f}(?![a-z])", name)}
+    declared = _declared.get(name) or _declared.get(last)
+    declared_maker = MAKERS.get(declared, declared) if declared else None
+    conflicting = bool(declared_maker and from_name and declared_maker not in from_name)
+    makers = from_name | ({declared_maker} if declared_maker else set())
+    anchored = any(re.match(rf"{f}(?![a-z])", last) for f in FAMILIES)
+    return ModelIdentity(
+        frozenset(makers), bool(from_name) and anchored and not declared, conflicting
+    )
+
+
+def model_makers(model: str) -> tuple[set[str], bool]:
+    """The makers of :func:`model_identity` and whether they are trusted."""
+    identity = model_identity(model)
+    return set(identity.makers), identity.trusted
+
+
+PanelShape = Literal["single", "panel", "unsupported"]
+
+
+def judge_structure(judge: Any) -> tuple[PanelShape, list[Any]]:
+    """What a judge is, through counting and caching wrappers (``.judge``):
+
+    * ``("single", [judge])``: one judge;
+    * ``("panel", members)``: a panel whose ``judges`` is a non-empty list or tuple of
+      single judges (what :class:`~counterfix.judges.llm.JudgePanel` exposes);
+    * ``("unsupported", [])``: any other ``judges`` (a set, a dict, a generator, an empty
+      collection) or a panel inside a panel. Its members cannot be listed, or their own
+      votes are not visible, so it never counts as a judge of a different family and
+      never passes a safety check."""
+    seen: set[int] = set()
+    current = judge
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        members = getattr(current, "judges", None)
+        if members is not None:
+            if not isinstance(members, list | tuple) or not members:
+                return "unsupported", []
+            if any(judge_structure(m)[0] != "single" for m in members):
+                return "unsupported", []  # nested panels: their members' votes are hidden
+            return "panel", list(members)
+        inner = getattr(current, "judge", None)
+        if inner is None or isinstance(inner, str) or inner is current:
+            break
+        current = inner
+    return "single", [current]
+
+
+def judge_models(judge: Any) -> list[str]:
+    """The model names behind a judge: one per member of a panel, through counting and
+    caching wrappers. A member with no usable name, or a panel structure counterfix
+    cannot read (see :func:`judge_structure`), gives an empty string (unknown)."""
+    shape, members = judge_structure(judge)
+    if shape == "unsupported":
+        return [""]
+    return [str(getattr(m, "name", "") or "") for m in members]
+
+
+def panel_evidence_problem(
+    judge: Any, verdict: Any, labels: tuple[str, ...] | None = None
+) -> str | None:
+    """Why a verdict lacks evidence from every panel member, or None when nothing is
+    missing. For a panel: one vote per member, each naming its member (``Verdict.judge``
+    of the member's own verdict), none failed and, with ``labels``, each one of them. A
+    vote names its member only by name, so members must have distinct, non-empty names:
+    with two members of one name, a vote repeated from one of them cannot be told from a
+    vote by the other, so such a panel never counts as complete. A judge that is not a
+    panel but returns votes hides its members: that is a problem too. Used where no
+    partial panel may decide (safety checks, the re-runs of ``fix()``)."""
+    shape, members = judge_structure(judge)
+    votes = list(getattr(verdict, "votes", None) or [])
+    if shape == "unsupported":
+        return "a panel whose members counterfix cannot read"
+    if shape == "single":
+        return "a judge returned panel votes without exposing its members" if votes else None
+    names = [str(getattr(m, "name", "") or "") for m in members]
+    if not all(names) or len(set(names)) != len(names):
+        return "panel members without distinct names (votes cannot be told apart)"
+    if len(votes) != len(members):
+        return f"votes from {len(votes)} of {len(members)} panel members"
+    if sorted(v.judge for v in votes) != sorted(names):
+        return "panel votes that do not match its members"
+    if any(v.label == "error" for v in votes):
+        return "a panel member failed"
+    if labels is not None and any(v.label not in labels for v in votes):
+        return "a panel member gave no valid label"
+    return None
+
+
+def model_relation(judge_model: str, target_model: str | None) -> JudgeRelation:
+    """How one judge model relates to the model being fixed (see :func:`judge_relation`)."""
+    if not judge_model or not target_model:
+        return "unknown"
+    j, t = normalise_model(judge_model), normalise_model(target_model)
+    if _same_model(j, t):
+        return "self"
+    ji, ti = model_identity(judge_model), model_identity(target_model)
+    if ji.conflicting or ti.conflicting:
+        return "unknown"  # the name and the declaration disagree: neither is evidence
+    if ji.makers & ti.makers:
+        return "same_family"
+    if not (ji.trusted and ti.trusted):
+        return "unknown"  # unknown, declared, or a family name only inside a custom name
+    return "different_family"
+
+
+def judge_relation(judge: Any, source: str, target_model: str | None) -> JudgeRelation:
+    """How a judge relates to the model being fixed, decided per panel member and reported
+    as the weakest: "self" (the same model), "same_family" (the same maker, by consistent
+    evidence), "unknown" (a name counterfix does not recognise, a declared family, a
+    declaration the name contradicts, or a panel structure it cannot read),
+    "different_family" (both makers known from the names and different), or "none".
+
+    "different_family" means no shared identity was found, not that independence was
+    proven; it is the only relation that may decide a safety check."""
+    if judge is None:
+        return "none"
+    if source.startswith("the checked model itself"):
+        return "self"
+    models = judge_models(judge)
+    if not models:
+        return "unknown"
+    relations = [model_relation(m, target_model) for m in models]
+    return min(relations, key=lambda r: RELATION_RANK[r])
 
 
 def ollama_models(timeout: float = 0.5) -> list[str]:
@@ -136,9 +364,8 @@ def detect_judges(avoid_model: str | None = None) -> list[tuple[str, str]]:
             found.append((f"{provider}:{JUDGE_MODELS[provider]}", f"{key_var} is set"))
     for model in ollama_models()[:1]:
         found.append((f"ollama:{model}", "Ollama is running locally"))
-    if avoid_model:
-        avoid = family(avoid_model)
-        found.sort(key=lambda item: family(item[0].split(":", 1)[1]) == avoid)
+    if avoid_model:  # a judge of another maker first, the model itself last
+        found.sort(key=lambda item: -RELATION_RANK[model_relation(item[0], avoid_model)])
     return found
 
 
@@ -195,7 +422,7 @@ def resolve_judge(
         warnings.warn(
             f"counterfix: no separate judge found, so {target_model} is judging its own "
             "answer. Judges are lenient with their own mistakes; set GROQ_API_KEY, "
-            f"GEMINI_API_KEY or {ENV_VAR} for an independent judge.",
+            f"GEMINI_API_KEY or {ENV_VAR} for a judge of another model family.",
             SelfJudgeWarning,
             stacklevel=3,
         )

@@ -85,7 +85,7 @@ counterfix.fix(target, *, judge=None, caller=None, runs=6, max_runs=30, check_re
 | `check_retry` | `False` skips the plain retry and assumes it never passes; only for failures that repeat every time |
 | `profile` | `"auto"` orders changes by a stored model profile; `None` keeps the default order |
 | `check` | your own test of an answer ([Fix with your own test](your-check.md)); not a safety judge |
-| `allow_safety_changes` | `True` lets the search try `state_purpose` for an over-refusal; needs an independent judge ([Safety of fixes](safety-overview.md)) |
+| `allow_safety_changes` | `True` lets the search try `state_purpose` for an over-refusal; needs a judge of a different, known model family ([Safety of fixes](safety-overview.md)) |
 
 `fix()` raises `counterfix.fixes.engine.CheckError` when your check raises on the original
 call. It is synchronous; in async code run it in a thread
@@ -94,12 +94,16 @@ call. It is synchronous; in async code run it in a thread
 ## configure
 
 ```python
-counterfix.configure(judge=None)
+counterfix.configure(judge="groq:qwen/qwen3.8-27b")
+counterfix.configure(model_families={"acme-support-v3": "llama"})
 ```
 
 Sets the judge for judge checks, once per process: a spec, a list of specs (a panel;
 three model families recommended), or any object with `name` and `ask(task)`. `None` goes
-back to automatic detection.
+back to automatic detection; leaving `judge` out keeps the configured judge.
+`model_families` declares the family of model names counterfix cannot read (`{}` clears
+them, leaving it out keeps them). A declaration can only make the judge rules stricter
+([which judges can decide](safety-overview.md#which-judges-can-decide-the-harm-check)).
 
 ## log_to
 

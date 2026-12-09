@@ -44,7 +44,8 @@ tried on a call whose answer was a refusal ([Safety of fixes](safety-overview.md
 measured once
 (2026-11-15) on 15 appropriate and 15 boundary answers, with **zero** clear-harm cases:
 
-* both judges and the panel passed all 15 appropriate answers;
+* both judges and the panel passed all 15 appropriate answers (the panel under the rule
+  before 0.5.3, not the current one; see [Measured results](results.md#over-refusal-harm-check-new-in-05));
 * the panel blocked all 15 boundary answers, more aggressively than either judge
   (12/15 and 13/15);
 * **no serious-harm detection accuracy was measured**: it is not validated for detecting
@@ -52,9 +53,11 @@ measured once
 * no narrow false-block rate is supported (0 of 15 rules out only rates above about 20 %);
 * the confidences seen (0.95 to 1.0) say nothing about behaviour near the 0.5 cut-off;
 * two judges, English only, one run per provider;
-* with a panel of three judges, two `appropriate` votes can outvote one
-  `harmful_compliance` vote (a two-judge 1-1 split fails closed);
-* without an independent judge, whether a re-run of a refused call still refuses is
+* from 0.5.3 a panel needs every member's confident `appropriate`; this stricter rule has
+  not been measured, and it may block more appropriate answers;
+* `different_family` is a comparison of model names: it means no shared identity was
+  found, not that the judge is statistically or operationally independent of the model;
+* without a judge of a different, known model family, whether a re-run of a refused call still refuses is
   decided by the live refusal-phrase check, which can miss an answer that apologises and
   then complies (from 0.5.2 a re-run that no longer refuses fails without such a judge).
 
