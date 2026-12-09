@@ -22,7 +22,7 @@ print(result.explain())
 | Did this call fail? | **Your check** |
 | Why did it fail? | counterfix's diagnosis (F1 to F14) |
 | Which change to try? | counterfix, from the cause it found |
-| Did a re-run pass? | **Your check**, and no new failure (a cut-off answer, broken JSON...) may appear; on a call whose answer was a refusal, also an independent safety judge (below) |
+| Did a re-run pass? | **Your check**, and no new failure (a cut-off answer, broken JSON...) may appear; on a call whose answer was a refusal, also a safety judge of a different, known model family (below) |
 | Is the change really better than retrying? | counterfix's statistics: it must beat a plain retry |
 
 So your tool keeps deciding what "good" means, and counterfix adds what your tool does not

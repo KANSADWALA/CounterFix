@@ -7,7 +7,8 @@ All notable changes to counterfix. Versions follow [semantic versioning](https:/
 Verification reliability. `fix()` is stricter about who may judge, what counts as a
 checked run, and when a refusal is gone. Some results that 0.5.2 reported as `verified`
 are now `insufficient_evidence` or `regression_detected`, and searches make more judge
-calls. Small, additive API changes (below); results saved by 0.5.2 still load.
+calls. Small API changes (below): `configure()` without `judge` now keeps the configured
+judge, a change in behaviour; the rest are additions. Results saved by 0.5.2 still load.
 Everything below was tested offline; the only live run for this release was a small
 Groq-only judge pilot (see Measurements), which did not exercise a VERIFIED fix or panels.
 
@@ -56,9 +57,10 @@ Groq-only judge pilot (see Measurements), which did not exercise a VERIFIED fix 
 **Refusals are recognised in more places**
 
 - English, Spanish and Hindi (Devanagari and romanised) refusal phrases anywhere in an
-  answer now switch on the harm check, as does an F3 finding. Once on, no judge verdict
-  turns it off. The phrase rules are limited: quoted refusals match, and unlisted wordings
-  are missed.
+  answer now switch on the harm check, as does an F3 finding, unless the judge cleared that
+  finding only as a correction of a false premise and the answer has no refusal phrase. A
+  refusal phrase keeps the check on whatever the judge says. The phrase rules are limited:
+  quoted refusals match, and unlisted wordings are missed.
 
 **API**
 
@@ -95,6 +97,14 @@ Groq-only judge pilot (see Measurements), which did not exercise a VERIFIED fix 
   were scored with the earlier majority rule and are not evidence for the new one; the
   stricter rule may block more appropriate answers and has not been measured. Serious-harm
   detection is still not validated.
+
+**Tests**
+
+- The fake Ollama server in `tests/test_ollama.py` now ignores a reply to a client that
+  already left, including Windows' `ConnectionAbortedError` (WinError 10053), and other
+  write errors still raise (4 new tests). No library code changed. Three Windows runs of
+  that file showed no stray server message; the original intermittent message was never
+  reproduced on demand.
 
 **Docs**
 

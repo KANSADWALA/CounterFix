@@ -21,9 +21,10 @@ Next, with no version assigned:
 3. Larger labelled sets and full profiles for more models.
 4. A BFCL loader, so the tool-use probe set can compare models.
 
-Known open gaps in the verdict (a verified change can hide another new failure type, the
-summary status can hide a regression, a self-judged verification of F4 to F9 is not
-labelled) are listed in [Limitations](limitations.md) until they are fixed.
+Three gaps in the verdict listed as open up to 0.5.2 (a verified change could hide another
+new failure type, the summary status could hide a regression, a self-judged verification
+of F4 to F9 was not labelled) were closed in 0.5.3; the remaining limits are in
+[Limitations](limitations.md).
 
 ## Evidence
 

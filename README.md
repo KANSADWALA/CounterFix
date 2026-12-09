@@ -27,9 +27,10 @@ call might have passed on that retry too.
    arithmetic. The judge is one you pass or configure, or one counterfix detects from your
    API keys or a local Ollama model, preferring a different model family. If none is
    available, a response from a guarded client is judged by the model being checked, with
-   a `SelfJudgeWarning` (over-refusal fixes are then not tried); otherwise counterfix
-   raises an error that says how to set a judge. Each failure is named as one of 14
-   types, F1 to F14.
+   a `SelfJudgeWarning` (over-refusal fixes are then not tried, and `fix()` accepts a fix
+   for a failure only a judge can see only with `allow_self_judge=True`); otherwise
+   counterfix raises an error that says how to set a judge. Each failure is named as one
+   of 14 types, F1 to F14.
 2. **Intervene.** `fix()` changes one thing at a time, chosen for the cause: raise
    `max_tokens`, ask for bare JSON, add the source text, repeat a missed instruction, ask
    the model to check the question's premises, ...

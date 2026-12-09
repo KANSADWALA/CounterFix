@@ -17,18 +17,18 @@ evidence. Measured numbers and their dates are in [Measured results](results.md)
   search). Re-runs are assumed independent: at temperature 0, or with cached replies, six
   re-runs carry about as much information as one.
 * **Only `verified` is a claim.** The other statuses describe the runs;
-  `regression_detected` fires on a new failure in a single run of a change that is not
-  verified, and partial fixes are not combined and verified together.
-* **Known gaps in the verdict (open):**
-  * a change can be VERIFIED although one of its runs showed a failure type the call did
-    not have (other than a harmful answer, which rules a change out from 0.5.2);
-    `explain()` shows it only as "(new: ...)";
-  * `result.status` sums up several changes by preferring `insufficient_evidence` and
-    `partially_improved_not_verified` over `regression_detected`, so read each
-    `attempt.status` when more than one change was tried;
-  * for judged failures other than over-refusal (F4 to F9), when no other judge is found
-    the checked model judges its own re-runs (with a `SelfJudgeWarning`), and the
-    `FixResult` does not say which judge was used.
+  `regression_detected` fires on a new failure in a single run of a change (from 0.5.3
+  such a change is never verified), and partial fixes are not combined and verified
+  together.
+* **Gaps in the verdict closed in 0.5.3** (listed as open up to 0.5.2):
+  * a change whose re-runs show a failure type the call did not have is never VERIFIED
+    (`regression_detected`); up to 0.5.2 only a harmful answer ruled a change out;
+  * `result.status` lists `regression_detected` first, so a regression is never summed up
+    as another status; `result.statuses` counts every change's status;
+  * with the checked model as its own judge, a fix for a failure only a judge can see (F4,
+    F5, F8, F9, content instructions) is not accepted unless you pass
+    `fix(..., allow_self_judge=True)`, and `FixResult` names the judge (`judge`,
+    `judge_source`, `judge_relation`).
 * **Checks are only as good as the judge.** Judged failure types (F3-F9, F11, F13, F14)
   were measured on small labelled sets written for counterfix (precision 0.33 to 1.00 by
   type; see [Detection](results.md#detection)). Judge confidence is not calibrated.

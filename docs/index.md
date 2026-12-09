@@ -151,7 +151,7 @@ print(result.explain())
   ([Measured results](results.md)).
 - The harm check that guards changes to refused calls is not validated for detecting
   serious harm: it was measured with no clear-harm cases.
-- Known open gaps in the verdict are listed in [Limitations](limitations.md).
+- The remaining limits of the verdict are listed in [Limitations](limitations.md).
 
 ## What has been tested
 

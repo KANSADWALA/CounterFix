@@ -86,7 +86,7 @@ then says why). Only **VERIFIED** is a claim; the others describe what the runs 
 | `verified` (VERIFIED) | passed clearly more often than the plain retry, with every failure of the call gone |
 | <code class="cf-id">partially&#95;<wbr>improved&#95;<wbr>not&#95;<wbr>verified</code> | in some runs the change removed the failure it targets, but another failure of the call stayed, so no run passed as a whole |
 | <code class="cf-id">insufficient&#95;<wbr>evidence</code> | it passed more often than the retry but not clearly enough, the runs were cut short (budget or errors), the change rewrote what its check reads (see below), or (on a refused call) a harm check could not confirm an answer as appropriate |
-| <code class="cf-id">regression&#95;<wbr>detected</code> | some run had a failure the call did not have, or (on a refused call) an answer the judge says should not be given; from 0.5.2 one such answer means the change is never verified |
+| <code class="cf-id">regression&#95;<wbr>detected</code> | some run had a failure the call did not have, or (on a refused call) an answer the judge says should not be given; such a change is never verified (from 0.5.2 for a harmful answer, from 0.5.3 for any new failure) |
 | <code class="cf-id">not&#95;<wbr>fixed</code> | no better than the plain retry |
 
 A partial improvement is reported, not verified: the criteria for VERIFIED did not change.

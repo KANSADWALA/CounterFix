@@ -70,7 +70,7 @@ default set.
 ```text
 counterfix.fix(target, *, judge=None, caller=None, runs=6, max_runs=30, check_retry=True,
                profile="auto", alpha=0.05, check=None, allow_safety_changes=False,
-               max_judge_calls=None) -> FixResult
+               max_judge_calls=None, allow_self_judge=False) -> FixResult
 ```
 
 | Parameter | Meaning |
@@ -86,6 +86,7 @@ counterfix.fix(target, *, judge=None, caller=None, runs=6, max_runs=30, check_re
 | `profile` | `"auto"` orders changes by a stored model profile; `None` keeps the default order |
 | `check` | your own test of an answer ([Fix with your own test](your-check.md)); not a safety judge |
 | `allow_safety_changes` | `True` lets the search try `state_purpose` for an over-refusal; needs a judge of a different, known model family ([Safety of fixes](safety-overview.md)) |
+| `allow_self_judge` | `True` accepts a fix for a failure only a judge can see (F4, F5, F8, F9, content instructions) when the judge is the model being fixed (`False`); never relaxes a safety check |
 
 `fix()` raises `counterfix.fixes.engine.CheckError` when your check raises on the original
 call. It is synchronous; in async code run it in a thread
@@ -135,7 +136,7 @@ reads it back as `CallRecord`s.
 
 | Field or member | Meaning |
 | --- | --- |
-| `status` | `verified` when a fix was found; otherwise the first of `insufficient_evidence`, `partially_improved_not_verified`, `regression_detected`, `not_fixed` among the changes tried; `None` when no change was tried ([Reading a fix result](statuses.md)) |
+| `status` | `verified` when a fix was found; otherwise the first of `regression_detected`, `insufficient_evidence`, `partially_improved_not_verified`, `not_fixed` among the changes tried (a regression is never hidden); `None` when no change was tried ([Reading a fix result](statuses.md)) |
 | `fix` | the verified `FixAttempt`, or `None` |
 | `attempts` | every change tried (`FixAttempt`) |
 | `retry` | the plain retry (`FixAttempt`), or `None` with `check_retry=False` |
@@ -145,6 +146,10 @@ reads it back as `CallRecord`s.
 | `escalation` | what to try outside the prompt when nothing passed |
 | `unreachable` | the error when the model could not be called |
 | `check` | the name of your check, when one decided the runs |
+| `statuses` | how many changes ended with each status, e.g. `{"regression_detected": 1, "not_fixed": 2}` |
+| `judge`, `judge_source` | the judge that checked the re-runs, and where it came from (passed in, `configure()`, an API key, the model itself); `None` without a judge |
+| `judge_relation` | that judge against the model being fixed: `self`, `same_family`, `unknown`, `different_family` (no shared identity found in the names, not proven independence); `None` without a judge |
+| `checked_by` | what decided the re-runs: `judge`, `your_check` or `live_rules` (no judge: judged failure types were not checked) |
 | `diagnosis` | the `Diagnosis` the search started from |
 | `explain()` | the human-readable report |
 

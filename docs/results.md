@@ -291,8 +291,8 @@ What it does **not** show:
 ## Groq-only pilot of the 0.5.3 code
 
 A small live check, 2026-12-09, of the 0.5.3 library code at commit 9741b39. The release
-preparation on top of that commit changes only the version number and documentation; a
-separate test-only change (to `tests/test_ollama.py`), if applied, touches no library code.
+preparation on top of that commit changes only the version number, the documentation and
+one test file (`tests/test_ollama.py`); none of it touches library code.
 The pilot checks that the stricter 0.5.3 verification paths behave as designed with a real
 judge. It is **not** a measurement of accuracy.
 

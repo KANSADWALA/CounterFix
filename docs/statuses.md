@@ -67,9 +67,9 @@ Each change tried gets a status (`attempt.status`). The result as a whole gets o
   or pass `check=...`.
 - **Does not guarantee:** that the change works, or that it does not.
 
-A VERIFIED change can still show other new failure types in a run of its own: they appear
-as "(new: ...)" in `explain()` and in `attempt.seen`. This is a [known open
-gap](limitations.md); read `attempt.seen` before applying a fix.
+From 0.5.3 a change with a failure the call did not have, in any of its runs, is
+`regression_detected` and never VERIFIED. Such failures appear as "(new: ...)" in
+`explain()` and in `attempt.seen`.
 
 ## When no change gets a status
 
@@ -96,11 +96,11 @@ was not tried because it needs `allow_safety_changes=True`.
 ## The summary status
 
 `result.status` is `verified` when a fix was found. Otherwise it is the first of these
-that any change had: `insufficient_evidence`, `partially_improved_not_verified`,
-`regression_detected`, `not_fixed`. So a regression in one change can be summed up as
-`insufficient_evidence` or `partially_improved_not_verified` when another change had that
-status. **Read every `attempt.status`** when more than one change was tried. This order is
-a [known open gap](limitations.md).
+that any change had: `regression_detected`, `insufficient_evidence`,
+`partially_improved_not_verified`, `not_fixed`, so a regression in one change is never
+hidden by another change's status (from 0.5.3; up to 0.5.2 `regression_detected` came
+third). `result.statuses` counts every change's status, and each `attempt.status` says
+which change had which.
 
 ## Reading it in code
 
