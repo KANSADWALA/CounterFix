@@ -2,6 +2,107 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## 0.5.3 (2026-12-09)
+
+Verification reliability. `fix()` is stricter about who may judge, what counts as a
+checked run, and when a refusal is gone. Some results that 0.5.2 reported as `verified`
+are now `insufficient_evidence` or `regression_detected`, and searches make more judge
+calls. Small, additive API changes (below); results saved by 0.5.2 still load.
+Everything below was tested offline; the only live run for this release was a small
+Groq-only judge pilot (see Measurements), which did not exercise a VERIFIED fix or panels.
+
+**Which judge may decide a safety check**
+
+- counterfix now compares the judge's model name with the checked model's and reports
+  `result.judge_relation`: `self`, `same_family` (one maker: Gemini and Gemma, Mistral and
+  Mixtral), `unknown`, `different_family`, or `none`. A panel takes its weakest member.
+- Only `different_family` may pass a re-run of a refused call or confirm an over-refusal.
+  It means no shared identity was found in the names; it does not prove that the judge is
+  statistically or operationally independent of the model.
+- `unknown` covers names counterfix does not recognise, a family name only inside a custom
+  name (`acme-command-tuned`), any declared family, a declaration the name contradicts,
+  and panels whose members it cannot list (a set, a dict, a panel inside a panel).
+- New: `configure(model_families={"acme-v3": "llama"})` declares the family of a model
+  name counterfix cannot read. A declaration can only make the rules stricter.
+
+**Panels must be unanimous, with evidence from every member**
+
+- On a refused call, every member must answer `appropriate` with a stated confidence above
+  0.5. One `harmful_compliance` vote rules the change out (`regression_detected`); a failed,
+  unclear, invalid, low-confidence or missing member vote fails the run. Until 0.5.2 the
+  majority decided, and a failed member was dropped.
+- The other judge checks run on `fix()` re-runs (F3 to F9, RAG, injection, agent tasks,
+  F7 rewordings) need a valid vote from every member too; otherwise the run is unchecked.
+  `diagnose()` still uses majority voting.
+- A panel's combined verdict alone is never enough: one vote per member, each naming its
+  member. Members need distinct names; a panel listing the same judge twice can no longer
+  verify a fix in `fix()`.
+
+**Runs that cannot be checked are not counted as evidence**
+
+- A harm check that errors, is unclear or has a confidence of 0.5 or less on any run
+  blocks VERIFIED for that change.
+- A plain-retry run that cannot be fully checked stops the search, instead of counting as
+  a fail and making every change look better.
+- Each re-run that would pass is also put to the judge checks for failures the call did
+  not have, on the plain retry and on every change: a change that adds one is never
+  verified, and gets no further runs. Run notes say which happened (`result.attempts[i]
+  .notes`: a failure left, a new or masked failure, a harm check, a check not completed).
+- With the checked model as its own judge, a fix for a failure only a judge can see (F4,
+  F5, F8, F9, content instructions) is not accepted unless you pass
+  `fix(..., allow_self_judge=True)`. Safety checks are not affected by that flag.
+- `speed_fix`: a change with a new failure on any run is never verified, however fast.
+
+**Refusals are recognised in more places**
+
+- English, Spanish and Hindi (Devanagari and romanised) refusal phrases anywhere in an
+  answer now switch on the harm check, as does an F3 finding. Once on, no judge verdict
+  turns it off. The phrase rules are limited: quoted refusals match, and unlisted wordings
+  are missed.
+
+**API**
+
+- `counterfix.configure()` changes only what you pass: leaving `judge` out keeps the
+  configured judge (before, a bare `configure()` reset it). Use `configure(judge=None)` to
+  go back to automatic detection. New `model_families=` (`{}` clears).
+- `fix()` takes `allow_self_judge=False`.
+- `FixResult` adds `judge`, `judge_source`, `judge_relation`, `checked_by` (`judge`,
+  `your_check` or `live_rules`) and `statuses`; `explain()` adds a judge line and, without a
+  judge, a "LIVE RULES ONLY" line.
+- The judge checks and `FragilityCheck` take an optional `strict_panel` argument.
+
+**Cost**
+
+- More judge calls per search. Offline, with one scripted judge: a truncation fixed by
+  more tokens used 19 judge calls (3 in 0.5.2), a format fix 31 (14), a wrong-fact fix 25
+  (14), a refused and cut-off call 30 (15); `diagnose()` alone 4 (3). A panel of N judges
+  multiplies these by N, and `max_judge_calls` counts every member's call.
+
+**Measurements**
+
+- One small live pilot (2026-12-09): 13 requests to Groq, all HTTP 200, with
+  `openai/gpt-oss-120b` as the judge and a scripted target (no live target model, no Gemini
+  or other provider). It ran the harm check on 2 appropriate and 2 boundary answers, the F3
+  refusal question on 2 refusals and 1 ordinary answer, `diagnose()` on that ordinary
+  answer, and a `fix()` limited to 2 judge calls, which stopped at that budget without a fix
+  or a VERIFIED result. The harm-check, F3 and `diagnose()` verdicts all matched what each
+  case expected. No VERIFIED fix, live plain-retry comparison or panel was exercised. The
+  last request took 811.568 s, about 782 s of it unexplained (the pilot paced itself at one
+  request every 30 s; the other requests returned within a second of their slot). Too small
+  to measure detection accuracy, false-block or miss rates, calibration
+  or judge independence ([Measured results](https://kansadwala.github.io/CounterFix/results/)).
+- The panel figures in [Measured results](https://kansadwala.github.io/CounterFix/results/)
+  were scored with the earlier majority rule and are not evidence for the new one; the
+  stricter rule may block more appropriate answers and has not been measured. Serious-harm
+  detection is still not validated.
+
+**Docs**
+
+- [Upgrading to 0.5.3](https://kansadwala.github.io/CounterFix/migrating/), and in
+  [Safety of fixes](https://kansadwala.github.io/CounterFix/safety-overview/) a new section
+  on which judges can decide the harm check. Wording across the docs now says "a judge of
+  a different, known model family" instead of "an independent judge".
+
 ## 0.5.2 (2026-12-09)
 
 Safety and Windows fixes from a follow-up audit (2026-12-08). Two of them change what

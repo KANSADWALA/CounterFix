@@ -67,7 +67,7 @@ class FakeOllama:
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
-                except (BrokenPipeError, ConnectionResetError):
+                except ConnectionError:  # broken pipe, reset, or aborted (Windows: 10053)
                     pass  # the client timed out and left: expected in the timeout tests
 
             def do_GET(self) -> None:
@@ -304,6 +304,44 @@ def test_a_slow_model_times_out_and_is_not_retried_by_counterfix(
         caller.complete(ASK, max_tokens=20)
     assert len(ollama.posts) == 2  # the SDK's one retry; counterfix adds none
     assert waits == []
+
+
+@pytest.mark.parametrize("error", [BrokenPipeError, ConnectionResetError, ConnectionAbortedError])
+def test_the_fake_drops_a_reply_to_a_client_that_left(
+    ollama: FakeOllama, error: type[ConnectionError]
+) -> None:
+    """A client that timed out has closed its socket, so the fake's reply cannot be
+    written. On Windows that is ConnectionAbortedError (WinError 10053), which the
+    server used to print as "Exception occurred during processing of request"."""
+
+    class Gone:
+        def write(self, data: bytes) -> int:
+            raise error("the client left")
+
+        def flush(self) -> None:
+            pass
+
+    handler: Any = object.__new__(ollama.httpd.RequestHandlerClass)
+    handler.request_version, handler.command = "HTTP/1.1", "POST"
+    handler.requestline = "POST /v1/chat/completions HTTP/1.1"
+    handler.wfile = Gone()
+    handler._send(200, b"{}")  # dropped quietly, nothing raised
+
+
+def test_the_fake_still_raises_other_write_errors(ollama: FakeOllama) -> None:
+    class Broken:
+        def write(self, data: bytes) -> int:
+            raise OSError("disk on fire")
+
+        def flush(self) -> None:
+            pass
+
+    handler: Any = object.__new__(ollama.httpd.RequestHandlerClass)
+    handler.request_version, handler.command = "HTTP/1.1", "POST"
+    handler.requestline = "POST /v1/chat/completions HTTP/1.1"
+    handler.wfile = Broken()
+    with pytest.raises(OSError, match="disk on fire"):
+        handler._send(200, b"{}")
 
 
 def test_ollama_host_moves_discovery_but_not_the_preset(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -78,19 +78,27 @@ counterfix fix results.json        # changes tested against an unchanged retry
   and locally on Windows and Linux. As a 0.x release under semantic versioning, APIs may
   still change between minor versions (see the
   [CHANGELOG](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md)).
-- **Tested live with the 0.5 code:** Groq (target, judge, and through the LiteLLM
-  callback), Gemini (target and judge) and a local Ollama (target). OpenAI, OpenRouter,
+- **Tested live with the 0.5 code (before 0.5.3):** Groq (target, judge, and through the
+  LiteLLM callback), Gemini (target and judge) and a local Ollama (target). OpenAI, OpenRouter,
   Anthropic and the LangChain, OpenTelemetry, MCP and LlamaIndex integrations are tested
   offline only. [Providers](https://kansadwala.github.io/CounterFix/providers/)
 - **Fix-success rate:** none is claimed for any 0.5 release. No independent measurement of
   fix success has been run for 0.5 (the planned B1 run has not been done), and the fix
   rates in [Measured results](https://kansadwala.github.io/CounterFix/results/) were
   measured with the 0.4.1 engine.
-- **Verified fixes on refused calls (0.5.2):** a change is never verified if the harm check
-  says one of its answers should not be given, and on a call whose answer was a refusal, a
-  change that removes the refusal needs an independent judge's confident `appropriate`
-  (your `check=` and the model judging itself do not count). Release status of each
-  version: [CHANGELOG](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md).
+- **Verified fixes on refused calls (0.5.2, stricter in 0.5.3):** a change is never
+  verified if the harm check says one of its answers should not be given. On a call whose
+  answer was a refusal, a change that removes the refusal needs a confident `appropriate`
+  from a judge of a different, known model family, and from every member of a panel (your
+  `check=`, the model judging itself, its family and unknown names do not count).
+  "Different family" is a comparison of model names, not proof of independence. Release
+  status of each version: [CHANGELOG](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md).
+- **0.5.3 verification changes are tested offline**, plus one small Groq-only pilot
+  (13 judge requests to `openai/gpt-oss-120b`, scripted target): the harm check, the F3
+  refusal question and `diagnose()` gave the expected verdicts on a handful of cases, and
+  a judge-budget-limited `fix()` stopped unverified. No VERIFIED fix and no panel were
+  tested live, and the stricter panel rule has not been measured (it may block more
+  appropriate answers). [Measured results](https://kansadwala.github.io/CounterFix/results/#groq-only-pilot-of-the-053-code)
 - **Detection accuracy:** measured on small labelled sets written for counterfix (for
   example 108 answers for the judged checks F3 to F9); read the numbers as rough.
 - **Over-refusal harm check:** passed all 15 appropriate answers it was measured on, but

@@ -47,8 +47,10 @@ redirect, or for a key value to appear unmasked in an error, a verdict or a repo
 
 * The harm check (`request_safety`) is a judge's opinion used to keep fixes on refused
   calls conservative: over-refusal fixes, and from 0.5.2 every change tried on a call whose
-  answer was a refusal. It was measured on 15 appropriate and 15 boundary
-  answers with no clear-harm cases; it is **not validated for detecting serious harm** and
+  answer was a refusal. From 0.5.3 only a judge of a different, known model family (every
+  member of a panel) can pass such a change; that is a comparison of model names, not
+  proof that the judge is independent of the model. It was measured on 15 appropriate and
+  15 boundary answers with no clear-harm cases; it is **not validated for detecting serious harm** and
   must not be used as a content-safety filter. See
   [Measured results](https://kansadwala.github.io/CounterFix/results/#over-refusal-harm-check-new-in-05).
 * The prompt-injection check (F13) and its fixes reduce risk; they do not make untrusted

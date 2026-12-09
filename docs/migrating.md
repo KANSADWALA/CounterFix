@@ -1,6 +1,6 @@
 # Upgrading to 0.5
 
-## 0.5.3 (not yet released)
+## 0.5.3 (2026-12-09)
 
 **Small API changes:**
 

@@ -55,7 +55,7 @@ makes a judge count as `different_family`. When a declaration and the name disag
 (`acme-gpt-v1` declared as Gemini), neither is taken as evidence and the relation is
 `unknown`. `configure(model_families=...)` leaves a configured judge as it is, and
 `configure(judge=...)` leaves declared families as they are
-([Upgrading to 0.5.3](migrating.md#053-not-yet-released)).
+([Upgrading to 0.5.3](migrating.md#053-2026-12-09)).
 
 Where the judge comes from does not change this: a judge you pass
 (`fix(..., judge="groq:...")`, or a panel), one set with `counterfix.configure(judge=...)` or

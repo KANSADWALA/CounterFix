@@ -6,10 +6,10 @@
 [How it works](concepts.md){ .md-button }
 
 !!! note "Which version these pages describe"
-    These pages follow the `main` branch and describe counterfix 0.5.2, released
+    These pages follow the `main` branch and describe counterfix 0.5.3, released
     2026-12-09 ([counterfix on PyPI](https://pypi.org/project/counterfix/)). Behaviour
-    marked **from 0.5.2** is not in earlier versions. `counterfix --version` shows the
-    version you have.
+    marked **from 0.5.2** or **from 0.5.3** is not in earlier versions.
+    `counterfix --version` shows the version you have.
 
 ## What it is
 
@@ -155,8 +155,10 @@ print(result.explain())
 
 ## What has been tested
 
-Live with the 0.5 code: Groq (target, judge, and through the LiteLLM callback), Gemini
-(target and judge) and a local Ollama (target). The other providers and integrations are
+Live with the 0.5 code before 0.5.3: Groq (target, judge, and through the LiteLLM
+callback), Gemini (target and judge) and a local Ollama (target). For 0.5.3 itself, one
+small Groq-only judge pilot with a scripted target
+([details](results.md#groq-only-pilot-of-the-053-code)). The other providers and integrations are
 tested offline only (real SDKs against fake servers, or a library's mock mode). No
 independent measurement of fix success has been run for any 0.5 release (the planned B1
 run has not been done), so no fix-success rate is claimed. See [Providers](providers.md),
