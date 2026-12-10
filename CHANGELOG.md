@@ -2,6 +2,26 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+Bench tooling only; the library is unchanged.
+
+- **Run manifests (`bench/_harness.py`, schema 2).** Manifests now carry
+  `"schema_version": 2`. In `versions`, the old `counterfix` field (the installed
+  distribution's metadata, which an editable install can leave out of date) is replaced
+  by `counterfix_imported` and `counterfix_imported_from` (the module the run imported)
+  and `counterfix_distribution` (the installed metadata). `httpx2` and `httpcore2`, which
+  openai 3.x sends requests through, are added. A package that is not installed is now
+  `null` instead of missing. Readers should branch on `schema_version`; a manifest without
+  it is schema 1.
+- **Groq pilot report (report schema 2).** The pilot script, kept outside the repository,
+  replaces each request's `seconds` field, which included the 30-second pacing wait,
+  with `elapsed_seconds`, `pacing_wait_seconds`, `request_seconds` (every HTTP attempt,
+  re-sends included) and `latency_ms` (counterfix's own, last attempt only). It also
+  records the worst-case request count, 16 (13 judge calls plus up to 3 re-sends of
+  refused request fields), and refuses to start when that count is not the reviewed one
+  or is above the cap.
+
 ## 0.5.3 (2026-12-09)
 
 Verification reliability. `fix()` is stricter about who may judge, what counts as a

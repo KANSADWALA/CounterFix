@@ -315,3 +315,53 @@ def test_code_version_reports_a_git_failure_instead_of_a_fingerprint(
     got = _harness.code_version()
     assert got["head"] is None and got["tree_fingerprint"] is None
     assert "FileNotFoundError" in got["error"]
+
+
+# ---- manifest versions (schema 2, 0.5.4): each field says what it describes ---------------
+def test_versions_name_the_imported_code_and_the_installed_metadata_separately(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The 0.5.3 pilot ran the export's 0.5.3 code while the editable install's metadata
+    # said 0.5.2, and schema 1 reported only the metadata, as "counterfix".
+    real = _harness.version
+
+    def metadata(name: str) -> str:
+        return "0.5.2" if name == "counterfix" else real(name)
+
+    monkeypatch.setattr(_harness, "version", metadata)
+    got = _harness.versions()
+    assert "counterfix" not in got
+    assert got["counterfix_imported"] == counterfix.__version__
+    assert got["counterfix_imported_from"] == counterfix.__file__
+    assert got["counterfix_distribution"] == "0.5.2"
+    assert got["openai"] == openai.__version__
+    assert set(_harness.PACKAGES) <= set(got) and {"python", "platform"} <= set(got)
+
+
+def test_versions_report_missing_packages_as_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    def nothing_installed(name: str) -> str:
+        raise _harness.PackageNotFoundError(name)
+
+    monkeypatch.setattr(_harness, "version", nothing_installed)
+    got = _harness.versions()
+    assert got["counterfix_distribution"] is None
+    assert all(got[pkg] is None for pkg in _harness.PACKAGES)
+    assert got["counterfix_imported"] == counterfix.__version__  # still known: it was imported
+
+
+def test_versions_report_an_unimportable_counterfix_as_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, "counterfix", None)  # import counterfix now raises
+    got = _harness.versions()
+    assert got["counterfix_imported"] is None and got["counterfix_imported_from"] is None
+
+
+def test_manifest_has_a_schema_version_and_the_named_versions(
+    restore: None, tmp_path: Path
+) -> None:
+    doc = Harness({"fake": 1}, "t").write_manifest(tmp_path / "m.json")
+    saved = json.loads((tmp_path / "m.json").read_text(encoding="utf-8"))
+    assert doc["schema_version"] == saved["schema_version"] == _harness.MANIFEST_SCHEMA == 2
+    assert saved["versions"]["counterfix_imported"] == counterfix.__version__
+    assert "counterfix" not in saved["versions"]

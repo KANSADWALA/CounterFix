@@ -5,6 +5,7 @@ a provider's cap is refused before it is sent, and the run stops the way Ctrl+C 
 (finished work is kept by the resumable scripts). Logical calls and tokens are counted per
 provider from the CallRecords. A manifest records what ran: code version, models, data files,
 requests, tokens and cost (only when you give prices; free tiers are not assumed).
+Manifest schema 2 (0.5.4): ``versions`` names what each version describes (see versions()).
 
     harness = Harness(caps={"groq": 120, "gemini": 200}, name="fix_seed")
     harness.install()            # wraps clients made by counterfix.core.presets.make_client
@@ -14,7 +15,6 @@ requests, tokens and cost (only when you give prices; free tiers are not assumed
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
@@ -29,6 +29,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+MANIFEST_SCHEMA = 2  # 1: versions["counterfix"] held installed metadata, not the code that ran
+PACKAGES = ("openai", "httpx2", "httpcore2", "httpx", "httpcore", "litellm")
 
 
 class BudgetStop(KeyboardInterrupt):
@@ -150,6 +152,7 @@ class Harness:
             p = Path(f)
             data_files[str(p)] = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
         doc = {
+            "schema_version": MANIFEST_SCHEMA,
             "run": self.name,
             "argv": sys.argv,
             "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.started)),
@@ -218,11 +221,50 @@ def code_version() -> dict[str, Any]:
     return {"head": head, "tree_fingerprint": h.hexdigest()}
 
 
-def versions() -> dict[str, str]:
-    out = {"python": sys.version.split()[0], "platform": platform.platform()}
-    for pkg in ("counterfix", "openai", "httpx", "litellm"):
-        with contextlib.suppress(PackageNotFoundError):
-            out[pkg] = version(pkg)
+def _distribution_version(name: str) -> str | None:
+    """The version in an installed distribution's metadata; None when it is not installed."""
+    try:
+        return version(name)
+    except PackageNotFoundError:
+        return None
+
+
+def _imported_counterfix() -> tuple[str | None, str | None]:
+    """``counterfix.__version__`` and the file of the counterfix this process imports."""
+    try:
+        import counterfix
+    except Exception:
+        return None, None
+    return getattr(counterfix, "__version__", None), getattr(counterfix, "__file__", None)
+
+
+def versions() -> dict[str, str | None]:
+    """What ran (manifest schema 2). Each field has one meaning; None means unavailable.
+
+    - ``python``, ``platform``: this interpreter.
+    - ``counterfix_imported``: the ``__version__`` string of the counterfix module this
+      process imported, and ``counterfix_imported_from`` its file. They say which module
+      ran, not what its code contains: that is ``code`` (git) or a run's own fingerprint.
+    - ``counterfix_distribution``: the version in the installed distribution's metadata. It
+      is not the code that ran: an editable install keeps the version it was installed with,
+      and a run from a source export imports other code. Recorded, never verified.
+    - ``openai``, ``httpx2``, ``httpcore2``, ``httpx``, ``httpcore``, ``litellm``: installed
+      metadata versions. openai 3.x sends requests through httpx2/httpcore2; httpx and
+      httpcore can be installed and unused.
+
+    Schema 1 had a ``counterfix`` key holding the distribution metadata, and left out
+    packages that were not installed.
+    """
+    imported, imported_from = _imported_counterfix()
+    out: dict[str, str | None] = {
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "counterfix_imported": imported,
+        "counterfix_imported_from": imported_from,
+        "counterfix_distribution": _distribution_version("counterfix"),
+    }
+    for pkg in PACKAGES:
+        out[pkg] = _distribution_version(pkg)
     return out
 
 
