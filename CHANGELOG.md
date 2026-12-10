@@ -4,7 +4,31 @@ All notable changes to counterfix. Versions follow [semantic versioning](https:/
 
 ## Unreleased
 
-Bench tooling only; the library is unchanged.
+**Verification (library): failures set aside as caused by another are checked again.**
+When one mistake has a root cause, the other failures it explains are set aside
+(`report.suppressed`), for example a false claim (F4) or a silent ambiguity (F9) under a
+false premise (F5). `fix()` checked set-aside failures that a live check covers (F6 under
+F1 or F3) on every re-run, but never asked the judge again about one only a judge can see.
+So a change that removed the root cause and kept the set-aside failure was verified: a
+corrected premise with a new false claim, say. Found while reviewing the live pilot of
+2026-12-10, whose F5 scenario had F4 set aside (it was not verified, so no result was
+wrong).
+
+- Every re-run that would pass, the plain retry's and every change's, is now also put to
+  the judge checks for set-aside failures that only a judge can see (F4, F9, F11 and the
+  like). Found again, it fails the run as a failure that was "hidden by the main failure",
+  not as a new one (no `regression_detected`); a change can then be at most
+  `partially_improved_not_verified`.
+- A run on which such a check could not be completed (judge error, budget used up, or the
+  check did not apply) is unchecked, never a pass.
+- Cost: one judge call per set-aside judge-only failure per run that would pass, within
+  `max_judge_calls`. Nothing changes when nothing is set aside, or when what is set aside
+  is a live check. Some searches that verified before now end `partially_improved_not_verified`
+  or, at a tight judge budget, `insufficient_evidence`.
+- `fix(judge=False)` is unchanged: live rules only, as documented. A set-aside failure that
+  no check here covers (F12 code under F1) is unchanged too: test it with `fix(check=...)`.
+
+Bench tooling (below); the library is otherwise unchanged.
 
 - **Run manifests (`bench/_harness.py`, schema 2).** Manifests now carry
   `"schema_version": 2`. In `versions`, the old `counterfix` field (the installed

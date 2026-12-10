@@ -47,6 +47,7 @@ from counterfix.fixes.interventions import (
 )
 from counterfix.fixes.models import FixAttempt, FixResult, FixStatus, RunNote
 from counterfix.fixes.verify import DEFAULT_ALPHA, DEFAULT_RUNS, beatable, level, p_value, settled
+from counterfix.judges.base import JudgeTask, Verdict
 from counterfix.judges.tasks import REFERENCE_KEY
 
 F = FailureType
@@ -150,6 +151,15 @@ def _status(attempt: FixAttempt, base_passed: int, base_runs: int, complete: boo
     if attempt.partial:
         return "partially_improved_not_verified"
     return "not_fixed"
+
+
+class _CoversOnly:
+    """A judge that is never asked: it lists which failure types the judge checks cover."""
+
+    name = "covers-only"
+
+    def ask(self, task: JudgeTask) -> Verdict:
+        raise RuntimeError("only used to read which failure types judge checks cover")
 
 
 def _fix_source(source: str) -> str:
@@ -458,8 +468,23 @@ def fix(
     checkable_kinds = {k for d in shared for k in getattr(d, "covers", ())}
 
     # The new-failure guard (V-02, 0.5.3): when a judge is in use, every run that would
-    # otherwise pass is also put to the judge checks for failure types the call did not have
-    # (precedence-masked types excepted). The plain retry and every change get the same list.
+    # otherwise pass is also put to the judge checks for failure types the call did not have.
+    # The plain retry and every change get the same list.
+    # Masked types (set aside by precedence, 0.5.4): one that a live check covers is checked
+    # on every run already (the live detectors run each time), so the guard leaves it out.
+    # One that only a judge can see would otherwise never be asked again, and a change that
+    # removes the root cause but leaves it (a corrected premise with a new false claim)
+    # would pass: the guard checks it on every run that would pass. Found again, it fails
+    # the run as "failure_masked" (not a regression); not checkable, the run is unchecked.
+    # (A masked type no check here covers, F12 code set aside by F1, stays as before: only
+    # your own check, fix(check=...), can test it.)
+    live_kinds = {k for d in default_detectors() for k in getattr(d, "covers", ())}
+    judge_kinds = {
+        k
+        for d in judge_detectors(_CoversOnly(), refusal_without_phrase=False)
+        for k in getattr(d, "covers", ())
+    }
+    masked_judge_only = (masked - live_kinds) & judge_kinds
     guard_judge: Any = chosen if chosen is not None else counted_judge
     guard_from = chosen_from if chosen is not None else counted_from
     if guard_judge is None and judge is not False:
@@ -480,8 +505,14 @@ def fix(
         else [
             d
             for d in judge_detectors(guard_judge, refusal_without_phrase=False)
-            if not set(getattr(d, "covers", ())) & (checkable_kinds | masked)
+            if not set(getattr(d, "covers", ())) & (checkable_kinds | (masked & live_kinds))
         ]
+    )
+    guarded = checkable_kinds | {k for d in guard for k in getattr(d, "covers", ())}
+    # with a judge expected but none to ask, a masked judge-only failure cannot be ruled out:
+    # no run passes on it (judge=False keeps its documented live-rules-only meaning)
+    recheck_missing = (
+        [] if judge is False else sorted(k.value for k in masked_judge_only if k not in guarded)
     )
     used = chosen if chosen is not None else (guard_judge if guard else None)
     used_from = chosen_from if chosen is not None else guard_from
@@ -637,7 +668,15 @@ def fix(
                 left |= found
                 if found:
                     passed = False
-                missing += sorted(set(extra.unavailable) | set(extra.errors))
+                # a masked judge-only type whose check was skipped is not ruled out either
+                skipped = {
+                    d.name
+                    for d in guard
+                    if set(getattr(d, "covers", ())) & masked_judge_only and d.name in extra.skipped
+                }
+                missing += sorted(set(extra.unavailable) | set(extra.errors) | skipped)
+            if passed and recheck_missing:
+                missing += recheck_missing
             if passed and missing:
                 # a check that applied could not be completed (judge error, invalid answer,
                 # budget): not a pass, and never VERIFIED on it; on the plain retry it stops

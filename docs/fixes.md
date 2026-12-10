@@ -29,7 +29,10 @@ status: VERIFIED
    each cause are listed on its [failure type page](failures/F1.md).
 4. **Re-run and compare.** Each change is re-run up to `runs` times (6). A run passes
    only when **none of the call's failures is left** and no new failure appears: the
-   plain retry and every change are scored by the same test and the same checks. The
+   plain retry and every change are scored by the same test and the same checks. A
+   failure set aside as caused by another (`report.suppressed`) must be gone too: from
+   0.5.4 one that only a judge can see is asked again on every run that would pass, one
+   judge call per such failure. The
    change is *verified* only if it passes clearly more often than the plain retry
    (below). Runs stop as soon as the outcome is settled either way.
 5. **Stop at the first verified fix**, or when the budget is used up. `max_runs` (30)
