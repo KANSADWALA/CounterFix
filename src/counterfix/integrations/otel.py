@@ -43,8 +43,10 @@ def attributes(record: CallRecord, diagnosis: Diagnosis) -> dict[str, Any]:
         "counterfix.failures": [f.failure_type.value for f in diagnosis.findings],
         "counterfix.summary": diagnosis.summary(),
     }
+    if record.rerun_model:
+        attrs["gen_ai.request.model"] = record.rerun_model
     if record.model:
-        attrs["gen_ai.request.model"] = record.model
+        attrs["gen_ai.response.model"] = record.model
     if record.provider:
         attrs["gen_ai.system"] = record.provider
     top = diagnosis.top
@@ -69,10 +71,16 @@ def attributes(record: CallRecord, diagnosis: Diagnosis) -> dict[str, Any]:
     return attrs
 
 
+NEEDS_OTEL = 'this needs the OpenTelemetry SDK: pip install "counterfix[otel]"'
+
+
 def export(tracer: Any = None) -> DiagnosisHook:
     """A ``Config.on_diagnosis`` / ``on_judged`` hook that writes each diagnosis as a span."""
     if tracer is None:
-        from opentelemetry import trace
+        try:
+            from opentelemetry import trace
+        except ImportError as exc:
+            raise ImportError(NEEDS_OTEL) from exc
 
         tracer = trace.get_tracer("counterfix")
 
@@ -89,7 +97,10 @@ def metrics(meter: Any = None) -> DiagnosisHook:
     ``gen_ai.client.operation.time_to_first_chunk`` (streamed calls) and
     ``gen_ai.client.token.usage``. Durations are in seconds, as the conventions ask."""
     if meter is None:
-        from opentelemetry import metrics as otel_metrics
+        try:
+            from opentelemetry import metrics as otel_metrics
+        except ImportError as exc:
+            raise ImportError(NEEDS_OTEL) from exc
 
         meter = otel_metrics.get_meter("counterfix")
     duration = meter.create_histogram(
@@ -106,8 +117,8 @@ def metrics(meter: Any = None) -> DiagnosisHook:
 
     def hook(record: CallRecord, diagnosis: Diagnosis) -> None:
         base: dict[str, Any] = {"gen_ai.operation.name": "chat"}
-        if record.model:
-            base["gen_ai.request.model"] = record.model
+        if record.rerun_model:
+            base["gen_ai.request.model"] = record.rerun_model
         if record.provider:
             base["gen_ai.provider.name"] = record.provider
         if record.error:
@@ -153,7 +164,9 @@ class SpanChecker:
 
     def on_end(self, span: Any) -> None:
         attrs = dict(getattr(span, "attributes", None) or {})
-        if "gen_ai.output.messages" not in attrs and "gen_ai.completion.0.content" not in attrs:
+        if "gen_ai.output.messages" not in attrs and not any(
+            k.startswith("gen_ai.completion.0.") for k in attrs
+        ):
             return
         try:
             start, end = getattr(span, "start_time", None), getattr(span, "end_time", None)

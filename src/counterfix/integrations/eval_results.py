@@ -37,6 +37,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator, SchemaError
+
+from counterfix._internal.lines import json_lines
 from counterfix.core.record import CallRecord, Message, Usage
 from counterfix.judges.tasks import CONTEXT_KEY, REFERENCE_KEY
 
@@ -134,7 +137,7 @@ def _load(path: Path) -> Any:
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+        rows = [json.loads(line) for line in json_lines(text) if line.strip()]
         return rows  # JSON lines (e.g. a pandas frame saved with lines=True)
 
 
@@ -322,10 +325,10 @@ def _one(kind: str, value: Any, out: str) -> bool:
         return re.search(_text(value), out) is not None
     if kind == "is-json":
         try:
-            json.loads(out)
+            data = json.loads(out)
         except json.JSONDecodeError:
             return False
-        return True
+        return not isinstance(value, dict) or Draft202012Validator(value).is_valid(data)
     raise KeyError(kind)
 
 
@@ -376,6 +379,12 @@ def _assertion_check(
             value = _render(assertion.get("value"), part, vars_)
         except ValueError:
             return None, [f"the {kind} assertion's value is a template counterfix cannot render"]
+        if base == "is-json" and value not in (None, ""):
+            try:
+                value = json.loads(value) if isinstance(value, str) else value
+                Draft202012Validator.check_schema(value)
+            except (ValueError, SchemaError):  # e.g. file://schema.json, or a YAML schema
+                return None, [f"the {kind} assertion's schema cannot be read from this file"]
         rules.append((base, negate, value))
     transform = (test.get("options") or {}).get("transform")
     if transform:

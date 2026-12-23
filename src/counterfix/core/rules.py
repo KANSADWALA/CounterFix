@@ -66,6 +66,8 @@ class FixRule(BaseModel):
                     value = max(value, floor)
                 if cap is not None:
                     value = min(value, cap)
+                    if factor >= 1:  # a cap limits the raise; it never lowers what was set
+                        value = max(value, base)
                 new[key] = int(value) if isinstance(base, int) else value
         return new
 

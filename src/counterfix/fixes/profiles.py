@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from counterfix._internal.lines import read_json_lines
 from counterfix.core.caller import DailyLimitError, ModelCaller
 from counterfix.core.record import CallRecord, Message
 from counterfix.fixes._profile_store import (
@@ -35,7 +36,7 @@ from counterfix.fixes._profile_store import (
 
 
 def load_probes(path: str | Path | None = None) -> list[dict[str, Any]]:
-    rows = Path(path or PROBES).read_text(encoding="utf-8").splitlines()
+    rows = read_json_lines(path or PROBES)
     return [json.loads(line) for line in rows if line.strip()]
 
 

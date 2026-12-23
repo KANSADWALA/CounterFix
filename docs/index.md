@@ -46,7 +46,7 @@ guarantee for other prompts or models. [How it works](concepts.md) explains each
 pip install counterfix
 ```
 
-Python 3.10 or newer. The core has 4 small dependencies and needs no API key. Add
+Python 3.10 or newer. The core has 3 small dependencies and needs no API key. Add
 `"counterfix[openai]"` or `"counterfix[anthropic]"` only if that SDK is not in your project
 yet. counterfix is independent and not affiliated with any model provider.
 

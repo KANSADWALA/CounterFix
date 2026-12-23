@@ -11,7 +11,10 @@ evidence. Measured numbers and their dates are in [Measured results](results.md)
   in [Verified fixes](fixes.md) come from simulations with fake models. Live runs (Groq,
   2026-11-15; Gemini and local Ollama, 2026-12-01) show the engine verifying fixes on real
   models, not how often it fixes. No independent measurement of fix success has been run
-  for any 0.5 release.
+  for any 0.5 release. A first re-run on development code (one model, 24 failures, one
+  judge, 2026-12-23) verified a fix for 4 of 18 eligible failures on qwen2.5:3b and 3 of
+  7 on gpt-oss-120b (judged by a same-family model); both are too small to stand for a rate
+  ([results](results.md#re-run-on-qwen253b-development-code-2026-12-23)).
 * **"Verified" is a statistical statement about re-runs**, not a proof: a change passed
   clearly more often than a plain retry (one-sided Fisher exact test, 5 % across the
   search). Re-runs are assumed independent: at temperature 0, or with cached replies, six
@@ -78,6 +81,19 @@ Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
   makes every call diagnosed twice (LiteLLM keeps earlier handlers).
 * The `Accept-Encoding: gzip, deflate` header is a request: a server that still sends brotli
   fails with brotli older than 1.2 installed.
+
+## Checks in code
+
+* **Refusal and instruction checks are phrase rules.** A refusal is recognised in English,
+  Spanish and Hindi, in the model's own voice; a sentence about what a policy forbids is not
+  reported as F3 but still puts `fix()` on its guard. Instructions are read from the prompt
+  outside quoted passages, and a count that the prompt only reports ("I wrote 3 paragraphs")
+  or asks about ("What are the 3 steps?") is not taken as an instruction. Wordings outside
+  the rules are still missed.
+* **Code runs with a time limit everywhere, a memory limit only on Linux and macOS.** The
+  subprocess sandbox caps memory, CPU time and file size there; on Windows only the time
+  limit holds (the process tree is killed), so `memory_mb` is not enforced. Use
+  `sandbox="docker"` for code you do not trust.
 
 ## Security model
 

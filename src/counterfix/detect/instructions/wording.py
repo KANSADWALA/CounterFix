@@ -26,9 +26,18 @@ _FORBID_HEAD = re.compile(
 )
 
 
+def _in_quotes(prompt: str, at: int) -> bool:
+    """Is the position inside a quoted passage (text to work on, not an instruction)?"""
+    from counterfix.detect.instructions import _QUOTES
+
+    return any(m.start() < at < m.end() for m in _QUOTES.finditer(prompt))
+
+
 def _forbidden_words(prompt: str) -> list[Constraint]:
     out = []
     for head in _FORBID_HEAD.finditer(prompt):
+        if _in_quotes(prompt, head.start()):
+            continue  # "Translate 'never use the word maybe' into French": that is the text
         clause = re.split(r"(?<=['\"])\s*[.;!?\n]|(?<=[a-z])[.;!?\n]", prompt[head.end() :])[0]
         for q in _QUOTED.finditer(clause):
             banned = (q.group(1) or q.group(2)).strip()

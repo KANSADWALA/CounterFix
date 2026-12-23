@@ -4,11 +4,10 @@ failures DeepEval, Ragas or Promptfoo found, explained and fixed."""
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 from typing import Any
 
-from counterfix.cli.common import _cli_judge, _rerun_caller
+from counterfix.cli.common import _cli_judge, _rerun_caller, _row_saver
 from counterfix.core.presets import redact
 from counterfix.core.record import Message
 from counterfix.integrations.eval_results import ResultCase, read_results
@@ -65,6 +64,8 @@ def cmd_diagnose_results(args: argparse.Namespace) -> int:
         if report.model_failures:
             explained += case.failed
             print("  counterfix: " + report.explain().replace("\n", "\n  "))
+        elif case.failed and report.check_failed is not None:
+            print("  counterfix: " + report.summary())
         elif case.failed:
             print(
                 "  counterfix: no cause found"
@@ -117,7 +118,9 @@ def cmd_fix_results(args: argparse.Namespace) -> int:
         else:
             system = args.system
     callers: dict[str, Any] = {}
-    rows, fixed, skipped = [], 0, 0
+    rows: list[dict[str, Any]] = []
+    fixed = skipped = 0
+    save = _row_saver(rows, args.out)
     todo = [c for c in cases if c.failed and not c.errored]
     for case in todo:
         record = case.record.model_copy(deep=True)
@@ -189,8 +192,9 @@ def cmd_fix_results(args: argparse.Namespace) -> int:
         else:
             print("  " + result.explain().replace("\n", "\n  ") + "\n")
         fixed += result.fix is not None
-        rows.append(
+        save(
             {
+                "check": args.check,
                 "case": case.name,
                 "tool_reason": case.reason,
                 "record": record.model_dump(mode="json"),
@@ -203,7 +207,5 @@ def cmd_fix_results(args: argparse.Namespace) -> int:
         + (f", {skipped} skipped (not re-run)." if skipped else ".")
     )
     if args.out:
-        lines = [json.dumps(r, ensure_ascii=False) for r in rows]
-        Path(args.out).write_text("\n".join(lines) + "\n" if lines else "", encoding="utf-8")
         print(f"Saved to {args.out}; make tests with: counterfix export-tests {args.out}")
     return 2 if todo and skipped == len(todo) else 0

@@ -1,34 +1,27 @@
 """Reference metrics on text: exact match, token F1 and contains.
 
 Exact match and token F1 follow the SQuAD evaluation script (lowercase, drop punctuation
-and the articles a/an/the, collapse spaces). With several references a metric takes the
-best match. For ROUGE, BLEU, chrF and embedding scores, use your evaluation tool.
+and the articles a/an/the, collapse spaces), except that punctuation which changes a value
+is kept: "1.5" is not "15", "-5" is not "5" and "C#" is not "C". With several references
+a metric takes the best match. For ROUGE, BLEU, chrF and embedding scores, use your evaluation tool.
 """
 
 from __future__ import annotations
 
-import re
-import string
 from collections import Counter
 from typing import Any
 
+from counterfix._internal.text import normalise_answer, same_answer
 from counterfix.core.record import CallRecord
 from counterfix.evals.metrics.base import Metric, references
 
-_ARTICLES = re.compile(r"\b(a|an|the)\b")
-_PUNCT = set(string.punctuation)
-
-
-def normalize(text: str) -> str:
-    """SQuAD normalisation: lowercase, no punctuation, no articles, single spaces."""
-    text = "".join(ch for ch in text.lower() if ch not in _PUNCT)
-    return " ".join(_ARTICLES.sub(" ", text).split())
+normalize = normalise_answer
 
 
 def token_f1(prediction: str, reference: str) -> float:
     pred, ref = normalize(prediction).split(), normalize(reference).split()
     if not pred or not ref:
-        return float(pred == ref)
+        return float(same_answer(prediction, reference))
     common = sum((Counter(pred) & Counter(ref)).values())
     if common == 0:
         return 0.0
@@ -44,7 +37,7 @@ class ExactMatch(Metric):
 
     def compute(self, record: CallRecord, reference: Any) -> tuple[float | None, str]:
         answer = normalize(record.answer_text)
-        hit = any(answer == normalize(r) for r in references(reference))
+        hit = any(same_answer(record.answer_text, r) for r in references(reference))
         return float(hit), "matches the reference" if hit else f"answer {answer[:60]!r} differs"
 
 

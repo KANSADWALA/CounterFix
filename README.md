@@ -86,7 +86,8 @@ counterfix fix results.json        # changes tested against an unchanged retry
 - **Fix-success rate:** none is claimed for any 0.5 release. No independent measurement of
   fix success has been run for 0.5 (the planned B1 run has not been done), and the fix
   rates in [Measured results](https://kansadwala.github.io/CounterFix/results/) were
-  measured with the 0.4.1 engine.
+  measured with the 0.4.1 engine. Small re-runs on development code (qwen2.5:3b and
+  gpt-oss-120b, one judge each) are on the same page.
 - **Verified fixes on refused calls (0.5.2, stricter in 0.5.3):** a change is never
   verified if the harm check says one of its answers should not be given. On a call whose
   answer was a refusal, a change that removes the refusal needs a confident `appropriate`
@@ -112,7 +113,7 @@ counterfix fix results.json        # changes tested against an unchanged retry
 pip install counterfix
 ```
 
-The core has 4 small dependencies and needs no API key. counterfix is an independent
+The core has 3 small dependencies and needs no API key. counterfix is an independent
 open-source project, not affiliated with any model provider. If your project already has
 the OpenAI or Anthropic SDK, nothing else is needed; otherwise add it with
 `pip install "counterfix[openai]"` or `"counterfix[anthropic]"`.
@@ -359,7 +360,7 @@ Design rules:
 - **Fail open.** If counterfix itself errors, your call still returns normally.
 - **Your errors stay yours.** Exceptions from the provider reach your code unchanged.
 - **Safe defaults.** Live mode only flags failures and makes no extra LLM calls.
-- **Light core.** The core depends on 4 small libraries; providers and heavy tools are extras.
+- **Light core.** The core depends on 3 small libraries; providers and heavy tools are extras.
 
 ## Failure types
 

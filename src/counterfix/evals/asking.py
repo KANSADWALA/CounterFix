@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from counterfix._internal.lines import cut_off, read_json_lines
 from counterfix.core.caller import DailyLimitError
 from counterfix.core.presets import redact
 from counterfix.core.record import CallRecord, Message
@@ -34,8 +35,8 @@ def _cached(path: Path | None, model: str | None) -> dict[tuple[str, str], CallR
     if path is None or not path.exists():
         return {}
     done: dict[tuple[str, str], CallRecord] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
+    for line in read_json_lines(path):
+        if line.strip() and not cut_off(line):  # cut off by a crash: that item is asked again
             row = json.loads(line)
             if row.get("model") == model:
                 key = (str(row["id"]), str(row.get("asked", "")))

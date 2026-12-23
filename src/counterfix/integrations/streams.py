@@ -13,6 +13,7 @@ chunk, and to the last answer chunk.
 
 from __future__ import annotations
 
+import inspect
 import time
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -31,6 +32,11 @@ class _OpenAIParts:
         self.usage: Any = None
         self.tools: dict[int, dict[str, Any]] = {}
         self.logprobs: list[Any] = []
+        self.refusal: list[str] = []
+
+    @property
+    def complete(self) -> bool:
+        return self.finish is not None
 
     def feed(self, chunk: Any) -> tuple[bool, bool]:
         """Add one chunk; returns (carried answer text, carried reasoning)."""
@@ -44,6 +50,9 @@ class _OpenAIParts:
             if (text := _get(delta, "content")) is not None:
                 self.text.append(text)
                 text_seen = text_seen or bool(text)
+            if isinstance(refusal := _get(delta, "refusal"), str) and refusal:
+                self.refusal.append(refusal)
+                text_seen = True
             if r := _get(delta, "reasoning") or _get(delta, "reasoning_content"):
                 self.reasoning.append(r)
                 reasoning_seen = True
@@ -68,6 +77,7 @@ class _OpenAIParts:
         message = SimpleNamespace(
             role="assistant",
             content="".join(self.text) if self.text else None,
+            refusal="".join(self.refusal) or None,
             reasoning="".join(self.reasoning) or None,
             tool_calls=calls or None,
         )
@@ -85,6 +95,10 @@ class _AnthropicParts:
         self.stop: Any = None
         self.input_tokens: Any = None
         self.output_tokens: Any = None
+
+    @property
+    def complete(self) -> bool:
+        return self.stop is not None
 
     def feed(self, event: Any) -> tuple[bool, bool]:
         """Add one event; returns (carried answer text, carried reasoning)."""
@@ -145,7 +159,7 @@ class GuardedStream:
         self,
         stream: Any,
         kind: str | bool,
-        done: Callable[[Any, Timing], Any],
+        done: Callable[[Any, Timing, bool], Any],
         start: float | None = None,
     ):
         self._stream = stream
@@ -179,10 +193,29 @@ class GuardedStream:
             t.last_chunk_ms = ms
             t.chunks += 1
 
-    def _finish(self) -> None:
+    def _finish(self, *, closed: bool = False) -> None:
+        """Check the call once. ``closed``: the reader stopped; when the provider had not
+        said it was done, only part of the answer was read (see ``STOPPED_KEY``)."""
         if not self._finished:
             self._finished = True
-            self.diagnosis = self._done(self._parts.response(), self.timing)
+            stopped = closed and not self._parts.complete
+            self.diagnosis = self._done(self._parts.response(), self.timing, stopped)
+
+    def close(self) -> Any:
+        """Close the provider's stream; a call you stopped reading is still recorded."""
+        close = getattr(self._stream, "close", None)
+        result = close() if callable(close) else None
+        if inspect.isawaitable(result):
+
+            async def closing() -> Any:
+                try:
+                    return await result
+                finally:
+                    self._finish(closed=True)
+
+            return closing()
+        self._finish(closed=True)
+        return result
 
     def __iter__(self) -> GuardedStream:
         return self
@@ -218,7 +251,10 @@ class GuardedStream:
         return self
 
     def __exit__(self, *exc: Any) -> Any:
-        return self._stream.__exit__(*exc) if hasattr(self._stream, "__exit__") else None
+        try:
+            return self._stream.__exit__(*exc) if hasattr(self._stream, "__exit__") else None
+        finally:
+            self._finish(closed=True)
 
     async def __aenter__(self) -> GuardedStream:
         if hasattr(self._stream, "__aenter__"):
@@ -226,9 +262,12 @@ class GuardedStream:
         return self
 
     async def __aexit__(self, *exc: Any) -> Any:
-        if hasattr(self._stream, "__aexit__"):
-            return await self._stream.__aexit__(*exc)
-        return None
+        try:
+            if hasattr(self._stream, "__aexit__"):
+                return await self._stream.__aexit__(*exc)
+            return None
+        finally:
+            self._finish(closed=True)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._stream, name)

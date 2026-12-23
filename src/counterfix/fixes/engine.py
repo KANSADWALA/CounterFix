@@ -47,6 +47,7 @@ from counterfix.fixes.interventions import (
 )
 from counterfix.fixes.models import FixAttempt, FixResult, FixStatus, RunNote
 from counterfix.fixes.verify import DEFAULT_ALPHA, DEFAULT_RUNS, beatable, level, p_value, settled
+from counterfix.judges.base import JudgeTask, Verdict
 from counterfix.judges.tasks import REFERENCE_KEY
 
 F = FailureType
@@ -79,23 +80,38 @@ def _unreachable(result: FixResult) -> FixResult:
 
 
 def _caller_for(record: CallRecord, client: Any) -> ModelCaller:
-    if not record.model:
+    model = record.rerun_model  # the name the call asked for, not the one that answered
+    if not model:
         raise ValueError("fix() needs the record's model to re-run the call")
     if client is not None:
-        if not hasattr(client, "chat") and hasattr(client, "messages"):
-            from counterfix.core.caller import AnthropicCaller
+        from counterfix.core.caller import caller_for_client
 
-            return AnthropicCaller(client, record.model)
-        from counterfix.core.caller import OpenAICompatibleCaller
-
-        return OpenAICompatibleCaller(client, record.model, provider=record.provider)
+        return caller_for_client(client, model, provider=record.provider)[0]
     from counterfix.core.presets import PRESETS, make_caller
 
     if record.provider in PRESETS:
-        return make_caller(f"{record.provider}:{record.model}")
+        return make_caller(f"{record.provider}:{model}")
     raise ValueError(
         "fix() cannot re-run this call: pass caller=..., or a response from a guarded client"
     )
+
+
+GIVE_UP_AFTER = 3
+"""Changes in a row whose every call failed before the model is taken to be unreachable."""
+
+
+def _request_refused(exc: Exception) -> bool:
+    """The provider refused this request (a parameter or its size), not the model or key."""
+    return getattr(exc, "status_code", None) in (400, 413, 422)
+
+
+def _gone_for_good(exc: Exception) -> bool:
+    """No later call can work either: the daily quota, the key, or the model's name."""
+    from counterfix.core.caller import DailyLimitError, _rate_limited, is_daily_limit
+
+    if isinstance(exc, DailyLimitError) or getattr(exc, "status_code", None) in (401, 403, 404):
+        return True
+    return _rate_limited(exc) and is_daily_limit(exc)
 
 
 SAFE_CONFIDENCE = 0.5
@@ -152,6 +168,15 @@ def _status(attempt: FixAttempt, base_passed: int, base_runs: int, complete: boo
     return "not_fixed"
 
 
+class _CoversOnly:
+    """A judge that is never asked: it lists which failure types the judge checks cover."""
+
+    name = "covers-only"
+
+    def ask(self, task: JudgeTask) -> Verdict:
+        raise RuntimeError("only used to read which failure types judge checks cover")
+
+
 def _fix_source(source: str) -> str:
     """Where a judge came from, as fix() reports it."""
     return "passed to fix()" if source == "passed to diagnose()" else source
@@ -198,6 +223,12 @@ def _check_name(check: Any) -> str:
     return str(name or type(check).__name__)
 
 
+def _is_bool(value: Any) -> bool:
+    """A real boolean, including numpy's ``bool_`` (``np.array_equal`` and pandas return it).
+    Anything else that happens to be truthy is still refused, as before."""
+    return isinstance(value, bool) or type(value).__name__ in ("bool_", "bool8")
+
+
 def _run_check(check: Any, record: CallRecord) -> tuple[bool, str]:
     """Run the developer's check on one answer: (passed, reason). Anything other than a
     clear pass or fail is an error, so a check that forgot to return is never a pass."""
@@ -211,13 +242,13 @@ def _run_check(check: Any, record: CallRecord) -> tuple[bool, str]:
             )
     else:
         out = check(record)
-    if isinstance(out, tuple) and len(out) == 2 and isinstance(out[0], bool):
-        return out[0], str(out[1] or "")
-    if isinstance(out, bool):
-        return out, ""
+    if isinstance(out, tuple) and len(out) == 2 and _is_bool(out[0]):
+        return bool(out[0]), str(out[1] or "")
+    if _is_bool(out):
+        return bool(out), ""
     passed = getattr(out, "passed", None)
-    if isinstance(passed, bool):
-        return passed, str(getattr(out, "reason", "") or "")
+    if _is_bool(passed):
+        return bool(passed), str(getattr(out, "reason", "") or "")
     raise TypeError(
         f"the check {_check_name(check)} returned {type(out).__name__}; return True or "
         "False, a (bool, reason) pair, or an object with a boolean .passed (a score needs "
@@ -320,6 +351,7 @@ def fix(
                     target_model=record.model,
                     fallback_client=client,
                     fallback_provider=record.provider,
+                    fallback_model=record.rerun_model,
                 )
                 counted_from = _fix_source(counted_from)
                 counted_judge = counted(raw_judge, budget)
@@ -354,6 +386,11 @@ def fix(
             )
         else:
             result.stopped = "nothing to fix"
+            if diagnosis.check_failed is not None:  # not the same as "the answer is fine"
+                result.stopped = (
+                    "no failure found, but the call was not fully checked: "
+                    f"{diagnosis.check_failed}"
+                )
         return result
     rerun = CountedCaller(caller or _caller_for(record, client), budget)  # every call counted
     # with your check, it decides each run: no judge is needed to confirm a fix
@@ -372,6 +409,7 @@ def fix(
             target_model=record.model,
             fallback_client=client,
             fallback_provider=record.provider,
+            fallback_model=record.rerun_model,
         )
         chosen_from = _fix_source(chosen_from)
         chosen = counted(raw_judge, budget)
@@ -458,8 +496,23 @@ def fix(
     checkable_kinds = {k for d in shared for k in getattr(d, "covers", ())}
 
     # The new-failure guard (V-02, 0.5.3): when a judge is in use, every run that would
-    # otherwise pass is also put to the judge checks for failure types the call did not have
-    # (precedence-masked types excepted). The plain retry and every change get the same list.
+    # otherwise pass is also put to the judge checks for failure types the call did not have.
+    # The plain retry and every change get the same list.
+    # Masked types (set aside by precedence, 0.5.4): one that a live check covers is checked
+    # on every run already (the live detectors run each time), so the guard leaves it out.
+    # One that only a judge can see would otherwise never be asked again, and a change that
+    # removes the root cause but leaves it (a corrected premise with a new false claim)
+    # would pass: the guard checks it on every run that would pass. Found again, it fails
+    # the run as "failure_masked" (not a regression); not checkable, the run is unchecked.
+    # (A masked type no check here covers, F12 code set aside by F1, stays as before: only
+    # your own check, fix(check=...), can test it.)
+    live_kinds = {k for d in default_detectors() for k in getattr(d, "covers", ())}
+    judge_kinds = {
+        k
+        for d in judge_detectors(_CoversOnly(), refusal_without_phrase=False)
+        for k in getattr(d, "covers", ())
+    }
+    masked_judge_only = (masked - live_kinds) & judge_kinds
     guard_judge: Any = chosen if chosen is not None else counted_judge
     guard_from = chosen_from if chosen is not None else counted_from
     if guard_judge is None and judge is not False:
@@ -480,8 +533,14 @@ def fix(
         else [
             d
             for d in judge_detectors(guard_judge, refusal_without_phrase=False)
-            if not set(getattr(d, "covers", ())) & (checkable_kinds | masked)
+            if not set(getattr(d, "covers", ())) & (checkable_kinds | (masked & live_kinds))
         ]
+    )
+    guarded = checkable_kinds | {k for d in guard for k in getattr(d, "covers", ())}
+    # with a judge expected but none to ask, a masked judge-only failure cannot be ruled out:
+    # no run passes on it (judge=False keeps its documented live-rules-only meaning)
+    recheck_missing = (
+        [] if judge is False else sorted(k.value for k in masked_judge_only if k not in guarded)
     )
     used = chosen if chosen is not None else (guard_judge if guard else None)
     used_from = chosen_from if chosen is not None else guard_from
@@ -598,8 +657,19 @@ def fix(
                 break
             except Exception as exc:  # a run that cannot be read is never counted as a pass
                 attempt.errors.append(redact(f"{type(exc).__name__}: {exc}"))
-                if len(attempt.errors) == attempt.runs:  # nothing got through yet
-                    result.unreachable = attempt.errors[0]
+                rejected = _request_refused(exc)
+                heard = any(a.observed for a in (result.retry, *result.attempts) if a is not None)
+                if _gone_for_good(exc) or (not attempt.observed and not heard and not rejected):
+                    result.unreachable = attempt.errors[-1]  # nothing got through, or will
+                    break
+                if attempt.observed:
+                    continue
+                if is_retry:  # the call itself is refused: there is nothing to compare with
+                    result.unreachable = attempt.errors[-1]
+                    break
+                # the model answers, but not with this change: that is the change's problem
+                # (e.g. a max_tokens the model does not allow), so go on with the next one
+                if rejected or len(attempt.errors) >= 2:
                     break
                 continue
             new.metadata = {**record.metadata, **new.metadata, **attempt.metadata}
@@ -637,7 +707,15 @@ def fix(
                 left |= found
                 if found:
                     passed = False
-                missing += sorted(set(extra.unavailable) | set(extra.errors))
+                # a masked judge-only type whose check was skipped is not ruled out either
+                skipped = {
+                    d.name
+                    for d in guard
+                    if set(getattr(d, "covers", ())) & masked_judge_only and d.name in extra.skipped
+                }
+                missing += sorted(set(extra.unavailable) | set(extra.errors) | skipped)
+            if passed and recheck_missing:
+                missing += recheck_missing
             if passed and missing:
                 # a check that applied could not be completed (judge error, invalid answer,
                 # budget): not a pass, and never VERIFIED on it; on the plain retry it stops
@@ -785,6 +863,11 @@ def fix(
         from counterfix.fixes._profile_store import load
 
         profile = load(record.model) if record.model else None
+    failed_in_a_row = 0
+
+    def silent(attempt: FixAttempt) -> bool:
+        return bool(attempt.errors) and not attempt.observed
+
     for finding in failures:
         ivs = [i for i in INTERVENTIONS if i.failure_type is finding.failure_type and allowed(i)]
         if profile is not None:
@@ -819,6 +902,9 @@ def fix(
                     needs_answer_check=iv.rewrites_check_input,
                 )
             )
+            failed_in_a_row = failed_in_a_row + 1 if silent(attempt) else 0
+            if failed_in_a_row >= GIVE_UP_AFTER:
+                result.unreachable = attempt.errors[-1]
             if result.unreachable:
                 return _unreachable(result)
             if iv.rewrites_check_input:
@@ -839,6 +925,8 @@ def fix(
                 return result
     result.escalation = [s for f in failures for s in ESCALATION.get(f.failure_type, [])]
     result.stopped = result.stopped or "no change beat the plain retry clearly enough"
+    if unrun := [a.name for a in result.attempts if silent(a)]:
+        result.stopped += f"; {', '.join(unrun)} could not be run (every call failed)"
     if opt_in_note:
         result.stopped += f"; {opt_in_note}"
     return result

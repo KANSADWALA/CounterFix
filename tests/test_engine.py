@@ -95,6 +95,10 @@ def test_budget_and_judge_only_failures() -> None:
             if task.name.startswith("F5"):
                 label = "premise_rejected" if "only one" in text else "premise_accepted"
                 return Verdict(task=task.name, label=label, confidence=0.9, judge="stub")
+            if task.name.startswith("F9") and "only one" in text:
+                # the corrected answer is clear: since 0.5.4 a failure set aside by the root
+                # cause (F9 here, under F5) is asked again on every run that would pass
+                return Verdict(task=task.name, label="clear", confidence=0.9, judge="stub")
             return Verdict(task=task.name, label=task.labels[-1], confidence=0.9, judge="stub")
 
     def reply(messages: list[Message], params: dict[str, Any]) -> tuple[str, str]:

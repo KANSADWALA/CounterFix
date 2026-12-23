@@ -138,6 +138,7 @@ def record_from_langchain(
     return CallRecord(
         provider="langchain",
         model=meta.get("model_name") or meta.get("model") or llm_output.get("model_name") or model,
+        requested_model=model,
         messages=inputs,
         params=params,
         response_text=text,
@@ -154,8 +155,9 @@ def langchain_callback(
     """A LangChain callback handler: pass it in ``config={"callbacks": [...]}``.
 
     In a RAG chain it also keeps what the retriever returned and puts those documents on
-    the record of the model call that follows (same parent run), so the RAG checks and
-    metrics see the passages."""
+    the record of the model call that follows in the same request (the same outermost run), so
+    the RAG checks and metrics see the passages. Pass the handler to the chain's ``invoke``; for
+    a retriever called on its own, use ``with counterfix.context(chunks=docs):``."""
     import time
 
     try:
@@ -173,8 +175,8 @@ def langchain_callback(
         def __init__(self) -> None:
             self._runs: dict[Any, tuple[list[Message], dict[str, Any], float]] = {}
             self._parents: dict[Any, Any] = {}
-            self._docs: dict[Any, list[Any]] = {}  # retrieved documents by parent run
-            self._last_docs: list[Any] | None = None
+            self._docs: dict[Any, list[Any]] = {}  # retrieved documents by the outermost run
+            self._roots: dict[Any, Any] = {}  # nested chain run -> the outermost run
             self._tokens: dict[Any, Timing] = {}  # streamed runs: when tokens arrived
 
         def on_llm_new_token(self, token: Any, *, run_id: Any, **kwargs: Any) -> None:
@@ -195,15 +197,39 @@ def langchain_callback(
             self._runs[run_id] = (inputs, params, time.perf_counter())
             self._parents[run_id] = kwargs.get("parent_run_id")
 
+        def _root(self, parent: Any) -> Any:
+            return self._roots.get(parent, parent)
+
+        def on_chain_start(
+            self,
+            serialized: Any,
+            inputs: Any,
+            *,
+            run_id: Any,
+            parent_run_id: Any = None,
+            **kwargs: Any,
+        ) -> None:
+            """Note which request a nested step belongs to, so its documents stay with it."""
+            if parent_run_id is not None:
+                self._roots[run_id] = self._root(parent_run_id)
+
+        def on_chain_end(self, outputs: Any, *, run_id: Any, **kwargs: Any) -> None:
+            self._roots.pop(run_id, None)
+            self._docs.pop(run_id, None)  # the request is over: nothing may use them now
+
+        def on_chain_error(self, error: BaseException, *, run_id: Any, **kwargs: Any) -> None:
+            self.on_chain_end(None, run_id=run_id)
+
         def on_retriever_end(self, documents: Any, *, run_id: Any, **kwargs: Any) -> None:
-            """Keep what a retriever returned, for the next model call in the same chain."""
+            """Keep what a retriever returned, for the next model call in the same request.
+            A retrieval outside a chain belongs to no known request, so it is not kept: it
+            could end up on another user's call."""
             docs = list(documents or [])
             parent = kwargs.get("parent_run_id")
             if parent is not None:
-                self._docs[parent] = docs
+                self._docs[self._root(parent)] = docs
                 while len(self._docs) > 256:  # retrievals no model call used: drop the oldest
                     self._docs.pop(next(iter(self._docs)))
-            self._last_docs = docs
 
         def on_chat_model_start(
             self, serialized: Any, messages: list[list[Any]], *, run_id: Any, **kwargs: Any
@@ -219,11 +245,7 @@ def langchain_callback(
             inputs, params, start = self._runs.pop(run_id, ([], {}, time.perf_counter()))
             timing = self._tokens.pop(run_id, None)
             parent = self._parents.pop(run_id, kwargs.get("parent_run_id"))
-            docs = self._docs.pop(parent, None) if parent is not None else None
-            if docs is None:  # no shared parent: the most recent retrieval, used once
-                docs = self._last_docs
-            if docs is not None and docs is self._last_docs:
-                self._last_docs = None
+            docs = self._docs.pop(self._root(parent), None) if parent is not None else None
             try:
                 ms = (time.perf_counter() - start) * 1000
                 record = record_from_langchain(inputs, response, params=params, latency_ms=ms)

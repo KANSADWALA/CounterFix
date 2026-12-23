@@ -6,6 +6,7 @@ from __future__ import annotations
 from counterfix.core.diagnosis import Finding
 from counterfix.core.record import CallRecord
 from counterfix.core.types import PrescriptionKind
+from counterfix.detect.truncation import MAX_RAISE
 from counterfix.fixes.interventions.base import (
     Change,
     F,
@@ -20,13 +21,21 @@ from counterfix.judges.tasks import CONTEXT_KEY
 
 def _raise_limit(r: CallRecord, f: Finding) -> Change | None:
     patch = f.prescription.patch if f.prescription is not None else {}
-    limit = patch.get(r.limit_key) or patch.get("max_tokens") or (r.max_tokens or 512) * 2
+    limit = patch.get(r.limit_key) or patch.get("max_tokens")
+    if limit is None and (r.max_tokens or 0) < MAX_RAISE:
+        limit = min((r.max_tokens or 512) * 2, MAX_RAISE)
+    if limit is None or limit <= (r.max_tokens or 0):
+        return None  # already as high as counterfix raises to: never lower it
     return list(r.messages), {**r.params, r.limit_key: limit}
 
 
 def _raise_limit_more(r: CallRecord, f: Finding) -> Change | None:
-    limit = r.max_tokens or 512
-    return list(r.messages), {**r.params, r.limit_key: min(max(limit * 16, 4096), 16384)}
+    limit = min(max((r.max_tokens or 512) * 16, 4096), 16384)
+    first = _raise_limit(r, f)
+    tried = first[1][r.limit_key] if first is not None else r.max_tokens or 0
+    if limit <= tried:
+        return None  # not more than the first raise
+    return list(r.messages), {**r.params, r.limit_key: limit}
 
 
 def _shorter(r: CallRecord, f: Finding) -> Change | None:
@@ -49,7 +58,9 @@ def _checklist(r: CallRecord, f: Finding) -> Change | None:
     items: list[str] = []
     for e in f.evidence:
         items += [b["instruction"] for b in e.data.get("broken") or [] if "instruction" in b]
-        items += [str(x) for x in e.data.get("missed") or []]
+        # the judged check stores "unmet"; older records and other checks store "missed"
+        for key in ("unmet", "missed"):
+            items += [str(x).split(" (answer:")[0] for x in e.data.get(key) or []]
     if not items:
         items = [e.detail.removeprefix("instructions not met: ") for e in f.evidence]
     listed = "\n".join(f"- {i}" for i in items)

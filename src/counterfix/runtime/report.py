@@ -13,11 +13,13 @@ import html
 import json
 import re
 import threading
+import warnings
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from counterfix._internal.lines import append_line, cut_off, read_json_lines
 from counterfix.core.config import DiagnosisHook
 from counterfix.core.diagnosis import Diagnosis
 from counterfix.core.record import CallRecord
@@ -71,17 +73,23 @@ def log_to(path: str | Path) -> DiagnosisHook:
 
     def hook(record: CallRecord, diagnosis: Diagnosis) -> None:
         line = log_line(record, diagnosis)
-        with lock, target.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        with lock:
+            append_line(target, line)
 
     return hook
 
 
 def load_log(path: str | Path) -> list[CallRecord]:
-    """The calls in a JSONL log written by :func:`log_to` (or one CallRecord per line)."""
-    records = []
-    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+    """The calls in a JSONL log written by :func:`log_to` (or one CallRecord per line).
+    A line a crash cut short is skipped with a warning; any other line that is not a call
+    record is an error, since the file is then probably not a log."""
+    records: list[CallRecord] = []
+    damaged: list[int] = []
+    for n, line in enumerate(read_json_lines(path), 1):
         if not line.strip():
+            continue
+        if cut_off(line):
+            damaged.append(n)
             continue
         try:
             obj = json.loads(line)
@@ -93,6 +101,14 @@ def load_log(path: str | Path) -> list[CallRecord]:
             records.append(record)
         except Exception as exc:
             raise ValueError(f"{path}:{n}: not a call record ({exc})") from exc
+    if damaged and not records:
+        raise ValueError(f"{path}:{damaged[0]}: not a call record (the line is cut short)")
+    if damaged:
+        warnings.warn(
+            f"{path}: skipped {len(damaged)} line(s) that are cut short (first: {damaged[0]})",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     return records
 
 
@@ -115,6 +131,10 @@ def text_report(diagnoses: list[Diagnosis], *, failures_only: bool = True) -> st
     lines = [f"{len(diagnoses)} call(s) checked, {len(flagged)} with a failure."]
     for name, n in sorted(counts(diagnoses).items()):
         lines.append(f"  {name:<40} {n}")
+    unchecked = [d for d in diagnoses if d.check_failed is not None]
+    if unchecked:
+        why = _short(unchecked[0].check_failed or "", 200)
+        lines.append(f"  {len(unchecked)} call(s) NOT fully checked: {why}")
     lines += speed_lines(diagnoses)
     for d in diagnoses if not failures_only else flagged:
         record = d.record

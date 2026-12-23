@@ -17,11 +17,84 @@ from counterfix.core.types import FailureType, PrescriptionKind
 from counterfix.detect.basic import LENGTH_REASONS
 
 _FENCE = re.compile(r"^\s*```(?:json|JSON)?\s*\n?(.*?)\n?```\s*$", re.DOTALL)
-_ASKS_FOR_JSON = re.compile(
-    r"\b(?:only|valid|return|output|respond|reply|answer|format(?:ted)?|as)\b[^.\n]{0,40}\bjson\b"
-    r"|\bjson\b[^.\n]{0,30}\b(?:only|object|array|list|format)\b",
+
+# Is the reply itself asked to be JSON? A prompt that only talks about JSON ("how do I
+# return JSON from Flask?", "here is a JSON object") must not count: retry mode would turn
+# a good answer into JSON. So each sentence is read as a request, a question or a statement.
+_ADJ = (
+    r"(?:(?:a|an|the|this|only|just|valid|strict|strictly|raw|pure|plain|single|one|minified|"
+    r"compact|well-formed|following|structured|correct|proper|bare|flat|nested)\s+)*"
+)
+_J = r"[`*\"']*json\b(?!-|\s+(?:files?|parsers?|librar\w+|web|rpc|api)\b)"
+_IMPERATIVE = (
+    r"\b(?:return|output|respond|reply|answer|give|provide|list|extract|format|write|"
+    r"summari[sz]e|classify|put|express|present|generate|produce|convert|translate|show|"
+    r"describe|structure|report|send|emit|print|identify|label|analy[sz]e|tell|name|rate|"
+    r"score|create|make|rewrite|transform|use)\b"
+)
+_JSON_REQUESTS = [
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        rf"\b(?:return|output|emit|produce|generate|provide|give|send|print|write|create)\s+"
+        rf"(?:me\s+|back\s+)?{_ADJ}{_J}(?!\s+schema\b)",
+        rf"\b(?:respond|reply|answer|return|output|format(?:ted)?)\b[^\n]{{0,60}}?"
+        rf"\b(?:in|as|with)\s+{_ADJ}{_J}",
+        rf"{_IMPERATIVE}[^\n]*?(?:\bas\s+{_ADJ}{_J}|"
+        rf"\b(?:in|into|using)\s+{_ADJ}json\s+(?:format|form|structure|shape)\b)",
+        rf"\b(?:only|just|nothing\s+but)\s+{_ADJ}{_J}|\bjson\s+(?:object\s+|array\s+)?only\b",
+        r"^\W*(?:in|as)\s+(?:valid\s+)?json\b",
+    )
+]
+_JSON_OUTPUT = re.compile(  # "the answer must be a JSON object", "Output format: JSON"
+    r"\b(?:output|response|answer|reply|result|format)\b\s*(?:format\s*)?"
+    r"(?::|(?:must|should|has\s+to|needs\s+to|will|shall|in|as)\b)[^\n]{0,50}?" + _J,
     re.IGNORECASE,
 )
+_SENTENCES = re.compile(r"(?<=[.!?])\s+|\n+")
+_QUESTION = re.compile(
+    r"^\W*(?:what|why|how|when|which|who|where|is|are|does|do|did|has|have|should|can\s+i|"
+    r"could\s+i|can\s+we)\b|\?\W*$",
+    re.IGNORECASE,
+)
+_POLITE = re.compile(r"^\W*(?:please\b|(?:can|could|would|will)\s+you\b)", re.IGNORECASE)
+_STATEMENT = re.compile(
+    r"^\W*(?:i|i'm|i've|we|my|our|here|here's|it|he|she|they|there|these|those|this)\b",
+    re.IGNORECASE,
+)
+_NEXT_CLAUSE = re.compile(r"[,;:]\s*(?:and\s+|then\s+|so\s+)?|\b(?:and|then|so|please)\s+", re.I)
+_ABOUT_CODE = re.compile(  # "a function that returns JSON", "explain how to output JSON"
+    r"\bhow\s+(?:to|do|does|can|should|i|we|you)\b|\bways?\s+(?:to|of)\b|\bwhy\b|"
+    r"\b(?:function|method|endpoint|api|script|code|program|class|route|view|handler|server|"
+    r"app|query|command|snippet|controller|library|service|decorator|middleware)\b.*"
+    r"\b(?:to|that|which)\b",
+    re.IGNORECASE,
+)
+
+
+def _requests_json(sentence: str) -> bool:
+    if "json" not in sentence.lower():
+        return False
+    if _JSON_OUTPUT.search(sentence) and not _QUESTION.search(sentence):
+        return True
+    polite = _POLITE.search(sentence)
+    if (_QUESTION.search(sentence) and not polite) or _STATEMENT.search(sentence):
+        # "Here is a review, return JSON" / "What is 2+2, as JSON?": read what follows
+        clause = _NEXT_CLAUSE.search(sentence)
+        return clause is not None and _requests_json(sentence[clause.end() :].rstrip("? "))
+    you = re.match(r"\W*you(?:'re)?\b", sentence, re.IGNORECASE)
+    if you:  # "You are an API that returns JSON"
+        sentence = re.sub(r"\b(return|output|respond|answer|emit|produce)s\b", r"\1", sentence)
+        sentence = re.sub(r"\breplies\b", "reply", sentence)
+    for pattern in _JSON_REQUESTS:
+        if (m := pattern.search(sentence)) and (you or not _ABOUT_CODE.search(sentence[: m.end()])):
+            return True
+    return False
+
+
+def asks_for_json(text: str) -> bool:
+    """Does the prompt ask for the reply in JSON (rather than ask about JSON)?"""
+    return any(_requests_json(s) for s in _SENTENCES.split(text))
+
 
 SCHEMA_METADATA_KEY = "expected_schema"
 
@@ -41,7 +114,7 @@ def expected_format(record: CallRecord) -> tuple[bool, dict[str, Any] | None, st
         if kind == "json_object":
             return True, None, "response_format json_object"
     text = f"{record.system_text}\n{record.prompt_text}"
-    if _ASKS_FOR_JSON.search(text):
+    if asks_for_json(text):
         return True, None, "the prompt asks for JSON"
     return False, None, ""
 

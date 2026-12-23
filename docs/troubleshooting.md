@@ -27,6 +27,13 @@ Every re-run failed before an answer came back. `result.unreachable` holds the f
 (keys masked). Common causes: a wrong model id (404), a missing key, the provider down, or
 Ollama not running.
 
+## `diagnose --judge --fail-on-failure` exits 2
+
+Exit 1 means failures were found. Exit 2 means the command could not do its job: a bad file, a
+judge it could not set up, or a judge that failed while checking, so some calls were not fully
+checked (`diagnosis.check_failed` says why, and the report lists them). A clean exit 0 means
+every check that applied really ran.
+
 ## Ollama: connection refused, or 404 "try pulling it first"
 
 * Connection refused: start Ollama (`ollama serve`, or the desktop app). The `ollama:` preset

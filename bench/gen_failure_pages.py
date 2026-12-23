@@ -173,5 +173,7 @@ for ft in [t for t in FailureType if t.is_model_failure]:
     esc = ESCALATION.get(ft, [])
     if esc:
         lines += ["", "## When no fix verifies", "", *[f"- {e[0].upper()}{e[1:]}" for e in esc]]
-    (OUT / f"{ft.value}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (OUT / f"{ft.value}.md").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
+    )  # newline: the pages are LF in the repository, on Windows too
     print("wrote", ft.value)

@@ -83,6 +83,9 @@ class CallRecord(BaseModel):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     provider: str | None = None
     model: str | None = None
+    """The model that answered, as the provider names it."""
+    requested_model: str | None = None
+    """The name the call asked for (an alias, a deployment, ``model:free``), when known."""
     messages: list[Message] = Field(default_factory=list)
     params: dict[str, Any] = Field(default_factory=dict)
 
@@ -98,6 +101,11 @@ class CallRecord(BaseModel):
 
     error: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def rerun_model(self) -> str | None:
+        """The name to re-run this call with: the one it asked for, else the one that answered."""
+        return self.requested_model or self.model
 
     @property
     def system_text(self) -> str:

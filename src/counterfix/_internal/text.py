@@ -14,14 +14,41 @@ def normalise_numbers(text: str) -> str:
     return _SEPARATORS.sub("", text)
 
 
-_ARTICLES = re.compile(r"\b(a|an|the)\b")
+_ARTICLES = re.compile(r"(?<!\S)(?:a|an|the)(?!\S)")
 _PUNCT = set(string.punctuation)
+_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])")
+
+
+def _changes_value(text: str, i: int) -> bool:
+    """Is the punctuation at ``i`` part of a value: inside a number (3.14, 10:30, 1/2), its
+    sign or leading point (-5, .5), or the ending of a name such as C#, C++ or A+?"""
+    ch, before, after = text[i], text[i - 1] if i else " ", text[i + 1 : i + 2]
+    if before.isdigit() and after.isdigit():
+        return True
+    if ch in "-.":
+        number = after.isdigit() or (
+            ch == "-" and after in (".", "$") and text[i + 2 : i + 3].isdigit()
+        )
+        return number and not before.isalnum() and before not in "-._"
+    if ch in "#+" and not after.isalnum():
+        return before.isalpha() or (before in "#+" and i > 1 and text[i - 2].isalpha())
+    return False
 
 
 def normalise_answer(text: str) -> str:
-    """SQuAD normalisation: lowercase, no punctuation, no articles, single spaces."""
-    text = "".join(ch for ch in text.lower() if ch not in _PUNCT)
+    """SQuAD normalisation (lowercase, no punctuation, no articles, single spaces), except
+    that punctuation which changes a value stays: 1.5 is not 15, -5 is not 5, C# is not C."""
+    text = text.lower().replace("\u2212", "-")  # the minus sign some models write
+    text = _THOUSANDS.sub(lambda m: m.group().replace(",", ""), text)
+    text = "".join(c for i, c in enumerate(text) if c not in _PUNCT or _changes_value(text, i))
     return " ".join(_ARTICLES.sub(" ", text).split())
+
+
+def same_answer(a: str, b: str) -> bool:
+    """Equal after :func:`normalise_answer`. When nothing is left of both ("A" and "the" are
+    articles), the plain text decides, so an empty answer never equals "A"."""
+    left, right = normalise_answer(a), normalise_answer(b)
+    return left == right if left or right else a.strip().lower() == b.strip().lower()
 
 
 def _references(reference: object) -> list[str]:

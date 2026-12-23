@@ -11,8 +11,29 @@ from counterfix.detect.basic import LENGTH_REASONS
 _TERMINAL = (*".!?)\"'`]}>*_", "```")
 
 
-def _raised_limit(limit: int | None, factor: int) -> int:
-    return min((limit or 256) * factor, 32768)
+MAX_RAISE = 32768
+
+
+def _raised_limit(limit: int | None, factor: int) -> int | None:
+    """The limit to try next, or None when the call's own limit is already as high as
+    counterfix raises to: a "raise" must never lower it."""
+    raised = min((limit or 256) * factor, MAX_RAISE)
+    return raised if raised > (limit or 0) else None
+
+
+def _limit_fix(record: CallRecord, factor: int, description: str) -> Prescription:
+    raised = _raised_limit(record.max_tokens, factor)
+    if raised is None:
+        return Prescription(
+            kind=PrescriptionKind.PROMPT_CHANGE,
+            description=f"Ask for a shorter answer, or split the task (the limit is already "
+            f"{record.max_tokens})",
+        )
+    return Prescription(
+        kind=PrescriptionKind.PARAM_CHANGE,
+        description=description,
+        patch={record.limit_key: raised},
+    )
 
 
 class TruncationDetector:
@@ -53,21 +74,15 @@ class TruncationDetector:
     ) -> Finding:
         if record.has_reasoning and not record.answer_text:
             detail = f"the model spent the whole max_tokens budget ({limit}) on reasoning"
-            fix = Prescription(
-                kind=PrescriptionKind.PARAM_CHANGE,
-                description=(
-                    "Raise max_tokens (reasoning counts against it), or lower reasoning "
-                    "effort if the provider supports it"
-                ),
-                patch={record.limit_key: _raised_limit(limit, 8)},
+            fix = _limit_fix(
+                record,
+                8,
+                "Raise max_tokens (reasoning counts against it), or lower reasoning "
+                "effort if the provider supports it",
             )
         else:
             detail = f"the answer stopped at the max_tokens limit ({limit})"
-            fix = Prescription(
-                kind=PrescriptionKind.PARAM_CHANGE,
-                description="Raise max_tokens, or ask for a shorter answer",
-                patch={record.limit_key: _raised_limit(limit, 4)},
-            )
+            fix = _limit_fix(record, 4, "Raise max_tokens, or ask for a shorter answer")
         if inferred:
             detail += "; inferred, the provider gave no stop reason"
         return Finding(

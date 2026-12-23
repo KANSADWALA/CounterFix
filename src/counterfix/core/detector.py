@@ -15,6 +15,10 @@ from counterfix.core.types import FailureType
 logger = logging.getLogger("counterfix")
 
 
+STOPPED_KEY = "stream_stopped"
+"""Set on a record whose stream the caller closed before the provider finished it."""
+
+
 class SkipCheck(Exception):
     """Raised by a detector that cannot run on this call (e.g. missing capability)."""
 
@@ -58,6 +62,10 @@ def run_detectors(
 
     diagnosis = Diagnosis(record_id=record.id)
     diagnosis._record = record
+    if record.metadata.get(STOPPED_KEY):  # part of an answer would look cut off or broken
+        why = "the stream was closed before its end, so the part that was read is not checked"
+        diagnosis.skipped["stream"] = diagnosis.unavailable["stream"] = why
+        return diagnosis
     for detector in detectors:
         name = getattr(detector, "name", type(detector).__name__)
         try:

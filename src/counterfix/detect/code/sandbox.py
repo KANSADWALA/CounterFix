@@ -9,7 +9,8 @@ call (``allow=True``). Two sandboxes:
   not run on your own machine. Needs Docker (Docker Desktop or WSL on Windows).
 - ``subprocess``: a fresh, isolated Python (``-I``) in an empty temporary folder, killed at
   the time limit, with an empty environment (no keys, proxies pointed nowhere). On Linux
-  and macOS it also caps memory, CPU time and file size. It is **not** a security boundary:
+  and macOS it also caps memory, CPU time and file size; on Windows only the time limit
+  holds (``memory_mb`` is not enforced there). It is **not** a security boundary:
   use it for benchmarks you trust, the way HumanEval's own harness does.
 
 ``sandbox="auto"`` (the default, or ``COUNTERFIX_SANDBOX``) picks Docker when it
@@ -123,7 +124,9 @@ def _cut(text: str, limit: int = 20_000) -> str:
 
 
 def _run_subprocess(program: str, timeout: float, memory_mb: int) -> RunResult:
-    with tempfile.TemporaryDirectory(prefix="counterfix-code-") as folder:
+    with tempfile.TemporaryDirectory(
+        prefix="counterfix-code-", ignore_cleanup_errors=True
+    ) as folder:
         path = Path(folder) / "program.py"
         path.write_text(program, encoding="utf-8")
         posix = os.name == "posix"
@@ -145,7 +148,10 @@ def _run_subprocess(program: str, timeout: float, memory_mb: int) -> RunResult:
             out, err = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             _kill(proc)
-            out, err = proc.communicate()
+            try:  # a process that survived could hold the pipes open for ever
+                out, err = proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                out = err = ""
             ms = (time.perf_counter() - start) * 1000
             return RunResult(status="timeout", stdout=_cut(out), stderr=_cut(err), duration_ms=ms)
         ms = (time.perf_counter() - start) * 1000
@@ -168,6 +174,13 @@ def _kill(proc: subprocess.Popen[str]) -> None:
             return
         except (ProcessLookupError, PermissionError):
             pass
+    else:  # the program's children keep running (and hold its pipes) unless the tree is killed
+        taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe")
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [str(taskkill), "/T", "/F", "/PID", str(proc.pid)],
+                capture_output=True, timeout=5, check=False,
+            )  # fmt: skip
     proc.kill()
 
 

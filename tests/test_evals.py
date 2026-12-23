@@ -72,7 +72,7 @@ def test_make_items_field_rules() -> None:
     assert templated[0].messages[0].text == "Compute 2+2." and templated[0].reference == "2+2"
     with pytest.raises(ValueError, match="no prompt"):
         make_items([{"answer": "x"}])
-    with pytest.raises(ValueError, match="template field"):
+    with pytest.raises(ValueError, match="asks for a field 'b'"):
         make_items([{"a": 1}], template="{b}")
 
 

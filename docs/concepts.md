@@ -33,6 +33,9 @@ never replaces the harm check ([Safety of fixes](safety-overview.md)).
 A re-run, plain or changed, **passes** only when all of these hold:
 
 - none of the call's original failures is left, and no new failure appears;
+- no failure that was set aside as caused by another is left (from 0.5.4 one that only a
+  judge can see, such as a false claim under a false premise, is asked again on every run
+  that would pass; one a live check covers was always checked);
 - every original failure that can be checked was checked on this run (a judge error or an
   exhausted judge budget makes the run fail, never pass);
 - with `check=...`: your check passes, and no new failure appears;

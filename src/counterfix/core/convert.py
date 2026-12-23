@@ -107,12 +107,17 @@ def record_from_openai(
         summary = summarize(token_logprobs(first))
         if summary is not None:
             metadata[LOGPROBS_KEY] = summary
+    text, refusal = _get(message, "content"), _get(message, "refusal")
+    if isinstance(refusal, str) and refusal:  # OpenAI structured outputs: content is null
+        metadata["refusal"] = refusal
+        text = text or refusal
     return CallRecord(
         provider=provider,
         model=_get(response, "model") or request.get("model"),
+        requested_model=request.get("model"),
         messages=messages,
         params=params,
-        response_text=_get(message, "content"),
+        response_text=text,
         reasoning_text=reasoning if isinstance(reasoning, str) else None,
         finish_reason=_get(first, "finish_reason"),
         tool_calls=[_to_dict(t) for t in raw_tool_calls] if raw_tool_calls else None,
@@ -166,6 +171,7 @@ def record_from_anthropic(
     return CallRecord(
         provider=provider,
         model=_get(response, "model") or request.get("model"),
+        requested_model=request.get("model"),
         messages=messages,
         params=params,
         response_text=text if blocks else None,
@@ -198,6 +204,23 @@ def _parts_text(message: Mapping[str, Any]) -> str:
     return "\n".join(t for t in texts if isinstance(t, str))
 
 
+def _span_tool_calls(output: Any, attrs: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    """Tool calls from a GenAI output message's parts, or the older flat attributes."""
+    found = [
+        (p.get("id"), p.get("name"), p.get("arguments"))
+        for p in (output.get("parts") or [] if isinstance(output, Mapping) else [])
+        if isinstance(p, Mapping) and p.get("type") == "tool_call"
+    ]
+    head = "gen_ai.completion.0.tool_calls"
+    while not isinstance(output, Mapping) and f"{head}.{len(found)}.name" in attrs:
+        at = f"{head}.{len(found)}"
+        found.append((attrs.get(f"{at}.id"), attrs[f"{at}.name"], attrs.get(f"{at}.arguments")))
+    return [
+        {"id": i, "type": "function", "function": {"name": name, "arguments": arguments}}
+        for i, name, arguments in found
+    ] or None
+
+
 def record_from_span(attrs: Mapping[str, Any], *, latency_ms: float | None = None) -> CallRecord:
     """A CallRecord from a GenAI span's attributes."""
     messages: list[Message] = []
@@ -213,11 +236,13 @@ def record_from_span(attrs: Mapping[str, Any], *, latency_ms: float | None = Non
             messages.append(Message(role=role, content=attrs.get(f"gen_ai.prompt.{n}.content")))
             n += 1
     outputs = _json(attrs.get("gen_ai.output.messages"))
+    output = outputs[0] if isinstance(outputs, list) and outputs else None
     if isinstance(outputs, list) and outputs:
         answer = _parts_text(outputs[0])
         finish = outputs[0].get("finish_reason")
     elif "gen_ai.completion.0.content" in attrs:
         answer = attrs["gen_ai.completion.0.content"]
+    if finish is None:
         finish = attrs.get("gen_ai.completion.0.finish_reason")
     reasons = attrs.get("gen_ai.response.finish_reasons")
     if finish is None and isinstance(reasons, list | tuple) and reasons:
@@ -236,10 +261,12 @@ def record_from_span(attrs: Mapping[str, Any], *, latency_ms: float | None = Non
     return CallRecord(
         provider=attrs.get("gen_ai.system") or attrs.get("gen_ai.provider.name"),
         model=attrs.get("gen_ai.response.model") or attrs.get("gen_ai.request.model"),
+        requested_model=attrs.get("gen_ai.request.model"),
         messages=messages,
         params=params,
         response_text=answer,
         finish_reason=finish,
+        tool_calls=_span_tool_calls(output, attrs),
         usage=usage,
         latency_ms=latency_ms,
     )

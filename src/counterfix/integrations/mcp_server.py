@@ -28,20 +28,21 @@ def _record(
     source: str | None,
     reference: str | None,
 ) -> CallRecord:
+    from counterfix.core.presets import PRESETS
     from counterfix.judges.tasks import CONTEXT_KEY, REFERENCE_KEY
 
+    provider, _, name = (model or "").partition(":")
+    known = bool(name) and (provider in PRESETS or provider == "anthropic")
     messages = [Message(role="system", content=system)] if system else []
     messages.append(Message(role="user", content=prompt))
     record = CallRecord(
-        model=model,
-        provider=model.split(":", 1)[0] if model and ":" in model else None,
+        model=name if known else model,  # "qwen2.5:3b" is a model name, not provider:model
+        provider=provider if known else None,
         messages=messages,
         params={"max_tokens": max_tokens} if max_tokens else {},
         response_text=answer,
         finish_reason=finish_reason,
     )
-    if model and ":" in model:
-        record.model = model.split(":", 1)[1]
     if source:
         record.metadata[CONTEXT_KEY] = source
     if reference:
@@ -66,7 +67,10 @@ def _findings(report: Any) -> list[dict[str, Any]]:
 def lint_prompt(prompt: str, system: str = "", judge: bool = False) -> list[dict[str, Any]]:
     """Check a prompt for patterns that make LLM calls fail (rules L1-L7). No model call
     unless judge is true (then rules L2, L5, L6 also run, using your judge key)."""
+    from counterfix.core.presets import load_env_file
     from counterfix.lint import lint
+
+    load_env_file(Path.cwd() / ".env")
 
     messages = ([{"role": "system", "content": system}] if system else []) + [
         {"role": "user", "content": prompt}
@@ -103,8 +107,10 @@ def diagnose_call(
     """Find why an LLM answer failed (taxonomy F1-F14). Live checks are free; judge=true
     adds judge checks (invented facts, false premises, ...) with your judge key. source is
     retrieved text the model was given; reference is a known correct answer."""
+    from counterfix.core.presets import load_env_file
     from counterfix.diagnose import diagnose
 
+    load_env_file(Path.cwd() / ".env")
     record = _record(prompt, answer, system, model, max_tokens, finish_reason, source, reference)
     report = diagnose(record, judge=None if judge else False)
     return {

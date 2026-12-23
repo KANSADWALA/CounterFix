@@ -302,6 +302,7 @@ class AnthropicCaller:
         unwrapped = getattr(client, "unwrapped", None)
         self.client = sync_client(unwrapped if unwrapped is not None else client)
         self.model, self.provider = model, provider
+        self._refused: set[str] = set()  # request fields this model refused once
 
     @property
     def name(self) -> str:
@@ -322,7 +323,29 @@ class AnthropicCaller:
         }
         if system:
             request["system"] = system
+        for key in self._refused:
+            request.pop(key, None)
         start = time.perf_counter()
-        response = resolve(self.client.messages.create(**request))
+        try:
+            response = resolve(self.client.messages.create(**request))
+        except Exception as exc:
+            # newer Claude models refuse sampling parameters: ask again without them
+            refused = {k for k in ("temperature", "top_p", "top_k") if k in request}
+            if getattr(exc, "status_code", None) != 400 or not any(k in str(exc) for k in refused):
+                raise
+            self._refused |= refused
+            request = {k: v for k, v in request.items() if k not in refused}
+            start = time.perf_counter()
+            response = resolve(self.client.messages.create(**request))
         ms = (time.perf_counter() - start) * 1000
         return record_from_anthropic(request, response, latency_ms=ms, provider=self.provider)
+
+
+def caller_for_client(
+    client: Any, model: str, *, provider: str | None = None
+) -> tuple[ModelCaller, bool]:
+    """A caller over a client the user already has, and whether it speaks the OpenAI shape
+    (an Anthropic client has ``messages`` and no ``chat``)."""
+    if not hasattr(client, "chat") and hasattr(client, "messages"):
+        return AnthropicCaller(client, model), False
+    return OpenAICompatibleCaller(client, model, provider=provider), True

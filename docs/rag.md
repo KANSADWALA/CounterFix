@@ -133,7 +133,10 @@ with counterfix.context(chunks=docs):  # LangChain Documents, LlamaIndex nodes, 
 ```
 
 The LangChain callback (`counterfix.langchain_callback()`) picks up what the retriever
-returned in the same chain by itself.
+returned in the same chain by itself: pass the handler to the chain's `invoke`, and the
+passages stay with that request, however deeply the retriever is nested. A retriever called
+on its own, outside a chain, belongs to no request the callback can see, so its documents are
+not attached to anything; use `counterfix.context(chunks=docs)` there.
 
 ## Real-world inputs
 

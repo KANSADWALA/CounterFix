@@ -42,6 +42,14 @@ _MARKUP = re.compile(r"\*\*|__|(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w)|`")
 _SENTENCE_END = ".!?।॥؟。！？"
 _SPLIT = re.compile(rf"(?<=[{_SENTENCE_END}])[\"')\]]*\s+(?=[^\sa-z0-9])")
 _TRAILING_JUNK = re.compile(r"[\s\"')\]*_`]+$")
+# A full stop that belongs to an abbreviation ends no sentence: "Dr. Smith wrote." is one.
+# Single initials ("J. R. R. Tolkien") are left out: "A. B. C." is three sentences in a test
+# answer more often than a name in a real one.
+_ABBREVIATION = re.compile(
+    r"(?:^|[\s(\[\"'])(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|e\.g|i\.e|cf|al|inc|ltd|co|corp|"
+    r"approx|no|fig|vol|dept|u\.s|u\.k)\.[\"')\]]*$",
+    re.IGNORECASE,
+)
 
 
 def _number(text: str) -> int:
@@ -95,7 +103,13 @@ def sentences(answer: str) -> list[str]:
             blocks.append(text)
     out: list[str] = []
     for block in blocks:
-        out += [p for p in _SPLIT.split(block) if any(ch.isalnum() for ch in p)]
+        for part in _SPLIT.split(block):
+            if not any(ch.isalnum() for ch in part):
+                continue
+            if out and _ABBREVIATION.search(out[-1]):  # the split was inside a sentence
+                out[-1] += " " + part
+            else:
+                out.append(part)
     return out
 
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import secrets
 import sys
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
@@ -56,6 +57,8 @@ CAUSE_TEXT: dict[str, str] = {
     "timeout": "the code did not finish in time",
 }
 _MARK = "<<COUNTERFIX-RESULTS>>"
+"""Starts the line with the test results; each run adds a random part, so output that the
+checked code prints is not taken for results."""
 _LENGTH = frozenset({"length", "max_tokens", "max_output_tokens"})
 
 
@@ -158,7 +161,7 @@ def _arity(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[int, int | None]
     return required, None if args.vararg else positional
 
 
-def build_program(answer: str, spec: CodeTests) -> tuple[str, str]:
+def build_program(answer: str, spec: CodeTests, mark: str = _MARK) -> tuple[str, str]:
     """(the solution code, the full program with the test harness)."""
     code = answer_code(answer)
     solution = code
@@ -204,7 +207,7 @@ def build_program(answer: str, spec: CodeTests) -> tuple[str, str]:
         "    except Exception as _cf_e:\n"
         "        _cf_lines = _cf_tb.format_exception(type(_cf_e), _cf_e, _cf_e.__traceback__)\n"
         "        _cf_results.append(['error', ''.join(_cf_lines[-3:])[-800:]])\n"
-        f"print({_MARK!r} + _cf_json.dumps(_cf_results))\n"
+        f"print('\\n' + {mark!r} + _cf_json.dumps(_cf_results))\n"
     )
     return solution, solution + harness
 
@@ -275,7 +278,8 @@ def check_code(
     total = len(spec.tests)
     if not answer_code(answer).strip():
         return CodeResult(passed=False, cause="no_code", tests_total=total)
-    solution, program = build_program(answer, spec)
+    mark = f"{_MARK}{secrets.token_hex(8)}:"
+    solution, program = build_program(answer, spec, mark)
     cut = (finish_reason or "") in _LENGTH
     try:
         tree = ast.parse(solution)
@@ -316,7 +320,7 @@ def check_code(
                 code=solution,
             )  # fmt: skip
     run = run_python(program, timeout=timeout, sandbox=sandbox, allow=allow)
-    return _verdict(run, total, solution)
+    return _verdict(run, total, solution, mark)
 
 
 def _assigned(tree: ast.Module, name: str) -> bool:
@@ -356,13 +360,13 @@ def _say(arity: tuple[int, int | None]) -> str:
     return f"{lo} argument(s)" if lo == hi else f"{lo} to {hi} arguments"
 
 
-def _verdict(run: RunResult, total: int, solution: str) -> CodeResult:
+def _verdict(run: RunResult, total: int, solution: str, mark: str) -> CodeResult:
     if run.status == "timeout":
         return CodeResult(
             passed=False, cause="timeout", detail=f"over {run.duration_ms / 1000:.0f}s",
             tests_total=total, code=solution, run=run,
         )  # fmt: skip
-    line = next((ln for ln in reversed(run.stdout.splitlines()) if ln.startswith(_MARK)), None)
+    line = next((ln for ln in reversed(run.stdout.splitlines()) if ln.startswith(mark)), None)
     if line is None:  # the program died before the tests ran: its own top-level code
         tail = run.stderr.strip().splitlines()[-1:] or [f"exit code {run.returncode}"]
         cause: Cause = "timeout" if "TimeoutError: time limit" in run.stderr else "runtime"
@@ -372,7 +376,7 @@ def _verdict(run: RunResult, total: int, solution: str) -> CodeResult:
             passed=False, cause=cause, detail=tail[0][:300], tests_total=total,
             code=solution, run=run,
         )  # fmt: skip
-    results = json.loads(line[len(_MARK) :])
+    results = json.loads(line[len(mark) :])
     passed = sum(1 for kind, _ in results if kind == "pass")
     first_error = next((d for kind, d in results if kind == "error"), None)
     first_assert = next((d for kind, d in results if kind == "assert"), None)
