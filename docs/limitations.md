@@ -12,8 +12,9 @@ evidence. Measured numbers and their dates are in [Measured results](results.md)
   2026-11-15; Gemini and local Ollama, 2026-12-01) show the engine verifying fixes on real
   models, not how often it fixes. No independent measurement of fix success has been run
   for any 0.5 release. A first re-run on development code (one model, 24 failures, one
-  judge, 2026-12-23) verified a fix for 4 of 18 eligible failures; it is too small to
-  stand for a rate ([results](results.md#re-run-on-qwen253b-development-code-2026-12-23)).
+  judge, 2026-12-23) verified a fix for 4 of 18 eligible failures on qwen2.5:3b and 3 of
+  7 on gpt-oss-120b (judged by a same-family model); both are too small to stand for a rate
+  ([results](results.md#re-run-on-qwen253b-development-code-2026-12-23)).
 * **"Verified" is a statistical statement about re-runs**, not a proof: a change passed
   clearly more often than a plain retry (one-sided Fisher exact test, 5 % across the
   search). Re-runs are assumed independent: at temperature 0, or with cached replies, six

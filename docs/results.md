@@ -85,7 +85,7 @@ general accuracy guarantee** for any judge, panel or task.
 > a pass, judge calls count toward the budget, and the over-refusal change `state_purpose`
 > is opt-in). A first re-run with the newer code, on one model's 24 failures, is in
 > [Re-run on qwen2.5:3b (development code, 2026-12-23)](#re-run-on-qwen253b-development-code-2026-12-23)
-> below; the 14 gpt-oss-120b failures have not been re-run.
+> below, and the 14 gpt-oss-120b failures in the section after it.
 
 Measured on 2026-11-12 with the rule of that time: a change counts only if it passes clearly
 more often than a plain retry (one-sided Fisher exact test,
@@ -149,6 +149,35 @@ How to read it:
   6% to 48%.
 * **Not the planned independent measurement (B1)** and not a rate for a release: it ran on
   development code, and the judge also decides what counts as fixed.
+
+### Re-run on gpt-oss-120b (development code, 2026-12-23)
+
+The same script and code on the 14 labelled gpt-oss-120b failures, re-run on Groq
+`openai/gpt-oss-120b`. **Judge:** Groq `openai/gpt-oss-20b`, the owner's choice: the
+**same model family** as the target, so by design it may not decide safety checks
+(`same_family`). 295 HTTP requests to Groq (196 answered, 99 rate-limited and retried),
+under a hard cap.
+
+| Measure | Result |
+| --- | --- |
+| Failure detected | 9 of 13 (69%) |
+| Top cause matches the label | 9 of 13 (69%) |
+| A plain retry already passed (no fix claimed) | 2 of 13 (15%) |
+| **Verified fix, when the cause was right and a retry did not pass** | **3 of 7 (43%)** |
+| Verified fix, of all 13 counted failures | 3 of 13 (23%) |
+| Re-runs of the target model | 5.5 per failure |
+
+All three verified fixes are `raise_max_tokens_more` on truncations (F1-001, F1-003,
+F1-005); it also passed 3 of 4 on F1-006, not enough. No change beat a plain retry on the
+F4 failures. Item by item: `bench/results/fixes_v054dev_gptoss.md`.
+
+* **One row is left out** (F1-004): `raise_max_tokens_more` removed the failure, but its
+  answers needed the harm check, which a same-family judge may not decide, so the row is
+  unfinished, not a failure of the change. F4-006 (labelled F3) stopped for the same
+  reason. A judge from another family would be needed to count them.
+* The judge found no failure in 4 of the 13 answers labelled as failures.
+* Same limits as above: one judge, 7 failures in the main measure (95% interval about 10%
+  to 82%), development code, not B1.
 
 ## Model profiles
 

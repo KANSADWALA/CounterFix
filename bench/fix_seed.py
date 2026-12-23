@@ -50,16 +50,21 @@ def target_spec(key: str, model: str) -> str:
     return f"{key.split('__', 1)[0]}:{model}"  # run names start with the provider
 
 
+def make_rate_limited(spec: str, timeout: float | None = None) -> Any:
+    """A paced caller; for groq: with several keys in GROQ_API_KEYS, one that rotates them."""
+    if spec.startswith("groq:") and "," in os.environ.get("GROQ_API_KEYS", ""):
+        from bench._groq_keys import RotatingGroqCaller
+
+        # ponytail: one token ledger per key for all Groq models (Groq counts per model), so
+        # a key fills up early when a run uses two models; per-model ledgers if that matters
+        return RotatingGroqCaller(spec.split(":", 1)[1], timeout=timeout)
+    return RateLimitedCaller(make_caller(spec, timeout=timeout), rpm_for(spec))
+
+
 def make_panel(specs: list[str]) -> Any:
     judges = []
     for spec in specs:
-        caller: Any
-        if spec.startswith("groq:") and "," in os.environ.get("GROQ_API_KEYS", ""):
-            from bench._groq_keys import RotatingGroqCaller  # every key, rotated on daily limits
-
-            caller = RotatingGroqCaller(spec.split(":", 1)[1])
-        else:
-            caller = RateLimitedCaller(make_caller(spec), rpm_for(spec))
+        caller = make_rate_limited(spec)
         judge = LLMJudge(caller, params=judge_params(spec), json_mode=supports_json_mode(spec))
         judges.append(CachedJudge(judge, CACHE))
     return judges[0] if len(judges) == 1 else JudgePanel(judges)
@@ -103,7 +108,7 @@ def run_one(record: CallRecord, truth: set[str], key: str, panel: Any, callers: 
     spec = target_spec(key, record.model or "")
     with _lock:
         if spec not in callers:
-            callers[spec] = RateLimitedCaller(make_caller(spec, timeout=120), rpm_for(spec))
+            callers[spec] = make_rate_limited(spec, timeout=120)
     start = time.monotonic()
     try:
         result = fix(record, judge=panel, caller=callers[spec])

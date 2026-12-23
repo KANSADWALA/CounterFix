@@ -103,8 +103,10 @@ Bench tooling (below); the library is otherwise unchanged.
   never printed.
 - **Fix rate re-measured on one model.** `bench/results/fixes_v054dev.md`: the 24
   qwen2.5:3b seed failures with this code and one judge (Groq gpt-oss-20b): a verified fix
-  for 4 of the 18 failures whose cause was found and whose plain retry did not pass. Small,
-  one model and one judge; see `docs/results.md`.
+  for 4 of the 18 failures whose cause was found and whose plain retry did not pass; and
+  `fixes_v054dev_gptoss.md`, the 14 gpt-oss-120b failures with the same judge (same model
+  family, so it may not decide safety checks): 3 of 7. Small, one judge each; see
+  `docs/results.md`.
 - **Run manifests (`bench/_harness.py`, schema 2).** Manifests now carry
   `"schema_version": 2`. In `versions`, the old `counterfix` field (the installed
   distribution's metadata, which an editable install can leave out of date) is replaced

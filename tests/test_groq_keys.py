@@ -111,3 +111,12 @@ def test_the_bench_builds_a_rotating_judge_with_only_the_key_list(
     monkeypatch.delenv("GROQ_API_KEY", raising=False)  # .env may hold only GROQ_API_KEYS
     judge = fix_seed.make_panel(["groq:openai/gpt-oss-20b"])
     assert judge.judge.caller.keys == 3
+
+
+def test_the_bench_target_rotates_keys_too(
+    keys: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bench import fix_seed
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    assert fix_seed.make_rate_limited("groq:openai/gpt-oss-120b", timeout=120).keys == 3
