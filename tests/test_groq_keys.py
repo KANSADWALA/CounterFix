@@ -101,3 +101,13 @@ def test_another_error_is_not_retried_on_other_keys(keys: list[str]) -> None:
     with pytest.raises(ValueError):
         c.complete(ASK)
     assert log == ["key-a"]
+
+
+def test_the_bench_builds_a_rotating_judge_with_only_the_key_list(
+    keys: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bench import fix_seed
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)  # .env may hold only GROQ_API_KEYS
+    judge = fix_seed.make_panel(["groq:openai/gpt-oss-20b"])
+    assert judge.judge.caller.keys == 3

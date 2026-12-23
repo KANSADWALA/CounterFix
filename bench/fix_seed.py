@@ -53,11 +53,13 @@ def target_spec(key: str, model: str) -> str:
 def make_panel(specs: list[str]) -> Any:
     judges = []
     for spec in specs:
-        caller: Any = RateLimitedCaller(make_caller(spec), rpm_for(spec))
+        caller: Any
         if spec.startswith("groq:") and "," in os.environ.get("GROQ_API_KEYS", ""):
             from bench._groq_keys import RotatingGroqCaller  # every key, rotated on daily limits
 
             caller = RotatingGroqCaller(spec.split(":", 1)[1])
+        else:
+            caller = RateLimitedCaller(make_caller(spec), rpm_for(spec))
         judge = LLMJudge(caller, params=judge_params(spec), json_mode=supports_json_mode(spec))
         judges.append(CachedJudge(judge, CACHE))
     return judges[0] if len(judges) == 1 else JudgePanel(judges)

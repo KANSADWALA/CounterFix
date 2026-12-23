@@ -96,6 +96,15 @@ Bench tooling (below); the library is otherwise unchanged.
   run again until it went well and never counted, which would have made the fix rate look
   better than it is. New `--judge SPEC` (repeat for a panel) and `--target PROVIDER`; the
   report names the judge that was used.
+- **Groq key rotation for bench runs (`bench/_groq_keys.py`).** With several keys in
+  `GROQ_API_KEYS`, a `groq:` judge in `bench/fix_seed.py` spreads its calls over them: a
+  per-key 24-hour token ledger on disk (`bench/cache/groq/`), the next key when one reaches
+  its daily limit, rejected keys dropped, backoff for per-minute limits. Key values are
+  never printed.
+- **Fix rate re-measured on one model.** `bench/results/fixes_v054dev.md`: the 24
+  qwen2.5:3b seed failures with this code and one judge (Groq gpt-oss-20b): a verified fix
+  for 4 of the 18 failures whose cause was found and whose plain retry did not pass. Small,
+  one model and one judge; see `docs/results.md`.
 - **Run manifests (`bench/_harness.py`, schema 2).** Manifests now carry
   `"schema_version": 2`. In `versions`, the old `counterfix` field (the installed
   distribution's metadata, which an editable install can leave out of date) is replaced

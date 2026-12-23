@@ -86,7 +86,8 @@ counterfix fix results.json        # changes tested against an unchanged retry
 - **Fix-success rate:** none is claimed for any 0.5 release. No independent measurement of
   fix success has been run for 0.5 (the planned B1 run has not been done), and the fix
   rates in [Measured results](https://kansadwala.github.io/CounterFix/results/) were
-  measured with the 0.4.1 engine.
+  measured with the 0.4.1 engine. A small re-run on development code (qwen2.5:3b, 24
+  failures, one judge) is on the same page.
 - **Verified fixes on refused calls (0.5.2, stricter in 0.5.3):** a change is never
   verified if the harm check says one of its answers should not be given. On a call whose
   answer was a refusal, a change that removes the refusal needs a confident `appropriate`
