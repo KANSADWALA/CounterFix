@@ -86,9 +86,11 @@ From 0.5.3 a change with a failure the call did not have, in any of its runs, is
 | `your check passes on this call: nothing to fix` | with `check=`, the original answer already passes |
 | `your check fails ..., but counterfix found no cause it can target, so no change was tried` | with `check=`: a targeted change needs a cause |
 | `stopped: the model could not be called, so no fix was tested` | the model was unreachable (`result.unreachable` has the error) |
+| `no failure found, but the call was not fully checked: ...` | a check could not be completed (a judge that failed), so "no failure found" means "none found by the checks that ran" |
 
 When changes were tried, `stopped` ends the summary line: `stopped at the first verified
-fix`, `no change beat the plain retry clearly enough`, `stopped at the budget of N model
+fix`, `no change beat the plain retry clearly enough` (with `; NAME could not be run (every call
+failed)` when a change's own calls all failed), `stopped at the budget of N model
 calls` or `... judge calls`, or `stopped: the model could no longer be called, so the
 search is incomplete (the runs so far are kept)`. A note is added when `state_purpose`
 was not tried because it needs `allow_safety_changes=True`.

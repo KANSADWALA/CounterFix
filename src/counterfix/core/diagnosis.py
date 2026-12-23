@@ -84,13 +84,29 @@ class Diagnosis(BaseModel):
 
     @property
     def model_failures(self) -> list[Finding]:
-        """Findings of type F1 to F12 (excludes infrastructure, filter and empty output)."""
+        """Findings the model is responsible for (not infrastructure, filter or empty output)."""
         return [f for f in self.findings if f.failure_type.is_model_failure]
 
     @property
     def ok(self) -> bool:
-        """True when no failure was found."""
+        """True when no failure was found. Checks that could not run are not failures: see
+        ``unavailable`` and ``check_failed`` before reading this as "the answer is fine"."""
         return not self.findings
+
+    @property
+    def check_failed(self) -> str | None:
+        """Why this call was not fully checked, when a judge failed or a check broke (the
+        first reason); None when every check that applies could be run."""
+        for why in self.errors.values():
+            return why
+        return next((w for w in self.unavailable.values() if w.startswith("judge failed")), None)
+
+    def _not_completed(self) -> str:
+        """ "3 checks could not be completed (judge failed: ...)", or "" when all were."""
+        if not self.unavailable:
+            return ""
+        n, why = len(self.unavailable), next(iter(self.unavailable.values()))
+        return f"{n} check{'s' * (n != 1)} could not be completed ({why[:200]})"
 
     @property
     def top(self) -> Finding | None:
@@ -103,7 +119,10 @@ class Diagnosis(BaseModel):
         """A one-line human summary."""
         if self.ok:
             note = f" ({len(self.errors)} internal errors)" if self.errors else ""
-            return f"no failure found by {len(self.checked)} checks{note}"
+            missing = self._not_completed()
+            return f"no failure found by {len(self.checked)} checks{note}" + (
+                f", but {missing}" if missing else ""
+            )
         parts = [
             f"{f.failure_type.value} {f.failure_type.label} ({f.confidence:.0%})"
             for f in sorted(self.findings, key=lambda f: -f.confidence)
@@ -122,6 +141,8 @@ class Diagnosis(BaseModel):
             if f.prescription is not None:
                 label = "fix (verified)" if f.prescription.verified else "try"
                 lines.append(f"  {label}: {f.prescription.description}")
+        if missing := self._not_completed():
+            lines.append(f"incomplete: {missing}")
         if self.judge:
             lines.append(f"judged by {self.judge}")
         return "\n".join(lines)

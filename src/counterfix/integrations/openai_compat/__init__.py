@@ -160,6 +160,18 @@ _HOSTS = {
 
 
 def provider_from_url(base_url: Any) -> str | None:
-    """'https://api.groq.com/openai/v1' -> 'groq'; None for hosts we have no preset for."""
+    """'https://api.groq.com/openai/v1' -> 'groq'; None for hosts we have no preset for.
+    The host itself must match, so a proxy at ``my-api.groq.com.example.net`` is not Groq
+    and a path or query mentioning a provider is not either."""
+    from counterfix.core.presets import url_host
+
     text = str(base_url or "")
-    return next((name for host, name in _HOSTS.items() if host in text), None)
+    host = url_host(text if "//" in text else f"https://{text}")
+    if not host:
+        return None
+    port = str(getattr(base_url, "port", "") or "")
+    if not port and "//" in text:
+        _, _, rest = text.partition("//")
+        port = rest.split("/", 1)[0].rpartition(":")[2] if ":" in rest.split("/", 1)[0] else ""
+    with_port = f"{host}:{port}" if port else host
+    return _HOSTS.get(with_port) or _HOSTS.get(host)

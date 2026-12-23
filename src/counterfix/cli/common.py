@@ -4,10 +4,11 @@ KEY=VALUE options."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+from counterfix._internal.lines import append_line, json_lines
 from counterfix.core.presets import redact
 from counterfix.judges.base import Judge
 from counterfix.lint import LintIssue
@@ -15,10 +16,10 @@ from counterfix.lint import LintIssue
 
 def _prompts(path: Path) -> Iterator[tuple[str, Any, dict[str, Any]]]:
     """Yield (label, prompt, params) for every prompt in the file."""
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     suffix = path.suffix.lower()
     if suffix == ".jsonl":
-        for n, line in enumerate(text.splitlines(), 1):
+        for n, line in enumerate(json_lines(text), 1):
             if line.strip():
                 obj = json.loads(line)
                 label = f"{path.name}:{obj.get('id', n)}"
@@ -55,7 +56,10 @@ def _cli_judge(choice: str) -> Judge | None:
         print(exc)
         return None
     except Exception as exc:
-        print(redact(f"Could not set up the judge {choice!r}: {exc}"))
+        hint = ""
+        if "@http" in choice:
+            hint = " (a judge takes provider:model, e.g. groq:openai/gpt-oss-120b, not MODEL@URL)"
+        print(redact(f"Could not set up the judge {choice!r}: {exc}{hint}"))
         return None
     print(f"Judge: {judge.name} ({source})\n")
     return judge
@@ -73,6 +77,20 @@ def _key_values(pairs: Sequence[str] | None, what: str) -> dict[str, Any]:
         except json.JSONDecodeError:
             out[key.strip()] = value
     return out
+
+
+def _row_saver(rows: list[dict[str, Any]], out: str | None) -> Callable[[dict[str, Any]], None]:
+    """``save(row)`` for ``fix --out``: each result is written as soon as it is known, so a run
+    that stops half-way (Ctrl+C, a call that cannot be re-run) keeps what it already paid for."""
+    if out:
+        Path(out).write_text("", encoding="utf-8")
+
+    def save(row: dict[str, Any]) -> None:
+        rows.append(row)
+        if out:
+            append_line(out, json.dumps(row, ensure_ascii=False))
+
+    return save
 
 
 def _no_answers(result: Any) -> str:

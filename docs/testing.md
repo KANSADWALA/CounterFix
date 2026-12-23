@@ -25,7 +25,13 @@ pytest tests/test_prompt_regressions.py
 
 `export-tests` writes the test file and a `.json` file of cases beside it. Each case is a
 call that once failed, with its verified fix applied. It passes while the failure stays
-gone in 2 of 3 runs.
+gone in a majority of the runs (2 of 3 by default).
+
+A case never passes without checking what it is about. A failure only a judge can see (an
+invented fact, a false premise) needs `--counterfix-judge`: without one the case is skipped
+locally and fails in CI, rather than passing on the live checks alone. A case fixed with your
+own check (`counterfix fix --check module:function`) records that check and runs it again; a
+case file that does not say where the check lives cannot run either.
 
 | Option | Effect |
 | --- | --- |

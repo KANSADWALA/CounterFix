@@ -362,7 +362,10 @@ def detect_judges(avoid_model: str | None = None) -> list[tuple[str, str]]:
         key_var = PRESETS[provider][1]
         if key_var and os.environ.get(key_var):
             found.append((f"{provider}:{JUDGE_MODELS[provider]}", f"{key_var} is set"))
-    for model in ollama_models()[:1]:
+    local = ollama_models()
+    if avoid_model:  # any pulled model of another maker, not only the first one listed
+        local.sort(key=lambda m: -RELATION_RANK[model_relation(f"ollama:{m}", avoid_model)])
+    for model in local[:1]:
         found.append((f"ollama:{model}", "Ollama is running locally"))
     if avoid_model:  # a judge of another maker first, the model itself last
         found.sort(key=lambda item: -RELATION_RANK[model_relation(item[0], avoid_model)])
@@ -397,14 +400,26 @@ def build_judge(choice: JudgeChoice) -> Judge:
     )
 
 
+def _warn_self_judge(what: str) -> None:
+    warnings.warn(
+        f"counterfix: {what}. Judges are lenient with their own mistakes; set GROQ_API_KEY, "
+        f"GEMINI_API_KEY or {ENV_VAR} for a judge of another model family.",
+        SelfJudgeWarning,
+        stacklevel=4,
+    )
+
+
 def resolve_judge(
     judge: JudgeChoice | None = None,
     *,
     target_model: str | None = None,
     fallback_client: Any = None,
     fallback_provider: str | None = None,
+    fallback_model: str | None = None,
 ) -> tuple[Judge, str]:
-    """Pick the judge (see the module docstring for the order). Returns (judge, source)."""
+    """Pick the judge (see the module docstring for the order). Returns (judge, source).
+    ``fallback_model`` is the name to call the checked model by, when the provider answers
+    under another one (an alias or a deployment name)."""
     if judge is not None:
         return build_judge(judge), "passed to diagnose()"
     if _configured is not None:
@@ -414,18 +429,17 @@ def resolve_judge(
     found = detect_judges(avoid_model=target_model)
     if found:
         spec, why = found[0]
+        if model_relation(spec, target_model) == "self":
+            _warn_self_judge(f"the only judge found ({why}) is {spec}, the model being checked")
         return build_judge(spec), why
     if fallback_client is not None and target_model:
-        from counterfix.core.caller import OpenAICompatibleCaller
+        from counterfix.core.caller import caller_for_client
         from counterfix.judges.llm import LLMJudge
 
-        warnings.warn(
-            f"counterfix: no separate judge found, so {target_model} is judging its own "
-            "answer. Judges are lenient with their own mistakes; set GROQ_API_KEY, "
-            f"GEMINI_API_KEY or {ENV_VAR} for a judge of another model family.",
-            SelfJudgeWarning,
-            stacklevel=3,
+        _warn_self_judge(f"no separate judge found, so {target_model} is judging its own answer")
+        caller, openai_shape = caller_for_client(
+            fallback_client, fallback_model or target_model, provider=fallback_provider
         )
-        caller = OpenAICompatibleCaller(fallback_client, target_model, provider=fallback_provider)
-        return LLMJudge(caller), "the checked model itself (no other judge found)"
+        judge = LLMJudge(caller, json_mode=openai_shape)
+        return judge, "the checked model itself (no other judge found)"
     raise NoJudgeError(NO_JUDGE_HELP)

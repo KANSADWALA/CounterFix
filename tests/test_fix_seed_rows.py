@@ -70,6 +70,51 @@ def test_a_clean_search_is_a_finished_row() -> None:
     assert fix_seed.incomplete_reason(result) is None and result.stopped
 
 
+def test_a_change_that_adds_a_failure_is_a_finished_row() -> None:
+    """It was checked and ruled out. Marked incomplete, it would be run again until it went
+    well, and the report would count only searches without a regression."""
+
+    class Longer:
+        name, model, provider = "longer", "m", "groq"
+
+        def complete(self, messages: Any, **params: Any) -> CallRecord:
+            cut = params["max_tokens"] <= 20
+            return CallRecord(
+                model="m",
+                messages=messages,
+                params=params,
+                response_text="Mercury" if cut else "Mercury ... Neptune, and Pluto, a star.",
+                finish_reason="length" if cut else "stop",
+            )
+
+    class SeesPluto(Says):
+        def ask(self, task: Any) -> Verdict:
+            if task.name == "F4_hallucination" and "Pluto" in str(task.material):
+                return Verdict(task=task.name, label="contains_false", confidence=0.9, judge="says")
+            return super().ask(task)
+
+    record = CallRecord(
+        model="m",
+        messages=[{"role": "user", "content": "List the planets, one per line."}],
+        params={"max_tokens": 20},
+        response_text="Mercury",
+        finish_reason="length",
+    )
+    result = fix(record, judge=SeesPluto({}), caller=Longer())
+    assert result.fix is None and result.status == "regression_detected"
+    assert fix_seed.incomplete_reason(result) is None
+
+
+def test_a_retry_that_could_not_be_checked_is_an_incomplete_row() -> None:
+    result = fix(RECORD, judge=Says({}), caller=Unreachable(), max_runs=6)
+    result.stopped = "the plain retry could not be fully checked (F4), so no change can be compared"
+    assert "could not be fully checked" in (fix_seed.incomplete_reason(result) or "")
+
+
+def test_the_report_names_the_judge_that_was_used() -> None:
+    assert "Judges: ollama:j. " in fix_seed.report([row("F1-001")], ["ollama:j"])
+
+
 def test_resume_runs_new_incomplete_and_only_asked_for_errored_rows() -> None:
     items = [(None, {"F1"}, k) for k in ("new", "done", "incomplete", "errored")]
     done = {

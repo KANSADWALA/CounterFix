@@ -173,8 +173,10 @@ only for failures you know repeat every time, such as a fixed token limit.
 
 When nothing passes, `result.escalation` lists what is left outside the prompt:
 retrieval, a larger model, a code tool, a clarifying question. When the model cannot be
-called at all (endpoint down, bad key), `fix()` stops after the first failed call and
-says so in `result.unreachable` instead of giving advice it never tested.
+called at all (endpoint down, bad key, daily quota gone), `fix()` stops and says so in
+`result.unreachable` instead of giving advice it never tested. An error that belongs to one
+change alone, such as a `max_tokens` the model refuses, ends that change only: the search
+goes on with the next one, and `stopped` names any change whose every call failed.
 
 ## Using the fix
 

@@ -10,6 +10,8 @@ from counterfix.cli.common import (
     _rerun_caller,
     _short_prompt,
 )
+from counterfix.core.caller import DailyLimitError
+from counterfix.core.presets import redact
 
 
 def cmd_profile(args: argparse.Namespace) -> int:
@@ -59,30 +61,43 @@ def cmd_compare(args: argparse.Namespace) -> int:
     judge = _judge_arg(args.judge)
     if judge is None:
         return 2
+    try:
+        records = [record for path in args.items for record in load_log(path)]
+    except (OSError, ValueError) as exc:
+        print(exc)
+        return 2
     caller = _rerun_caller(args.model)
     counts = {"fixed": 0, "still failing": 0, "new failure": 0, "ok": 0}
-    for path in args.items:
-        for record in load_log(path):
-            before = {f.failure_type.value for f in diagnose(record, judge=judge).model_failures}
+    errors = 0
+    for record in records:
+        before = {f.failure_type.value for f in diagnose(record, judge=judge).model_failures}
+        try:
             new_record = caller.complete(record.messages, **record.params)
-            new_record.metadata = {**record.metadata, **new_record.metadata}
-            after = {f.failure_type.value for f in diagnose(new_record, judge=judge).model_failures}
-            kind = (
-                "new failure"
-                if after - before
-                else "still failing"
-                if after
-                else "fixed"
-                if before
-                else "ok"
-            )
-            counts[kind] += 1
-            if kind != "ok":
-                was = ",".join(sorted(before)) or "-"
-                now = ",".join(sorted(after)) or "-"
-                print(f"{kind:<14} {was:>8} -> {now:<8} {_short_prompt(record)}")
-    print("\n" + ", ".join(f"{v} {k}" for k, v in counts.items()) + f" on {args.model}")
-    return 0
+        except Exception as exc:  # one failed call must not lose the others' results
+            errors += 1
+            print(redact(f"{'not re-run':<14} {type(exc).__name__}: {exc}")[:300])
+            if isinstance(exc, DailyLimitError):
+                break
+            continue
+        new_record.metadata = {**record.metadata, **new_record.metadata}
+        after = {f.failure_type.value for f in diagnose(new_record, judge=judge).model_failures}
+        kind = (
+            "new failure"
+            if after - before
+            else "still failing"
+            if after
+            else "fixed"
+            if before
+            else "ok"
+        )
+        counts[kind] += 1
+        if kind != "ok":
+            was = ",".join(sorted(before)) or "-"
+            now = ",".join(sorted(after)) or "-"
+            print(f"{kind:<14} {was:>8} -> {now:<8} {_short_prompt(record)}")
+    done = ", ".join(f"{v} {k}" for k, v in counts.items())
+    print(f"\n{done}{f', {errors} not re-run' if errors else ''} on {args.model}")
+    return 2 if errors and not sum(counts.values()) else 0
 
 
 def cmd_drift(args: argparse.Namespace) -> int:

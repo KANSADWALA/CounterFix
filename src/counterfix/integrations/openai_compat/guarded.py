@@ -13,7 +13,7 @@ from typing import Any, Literal
 from counterfix.core.attach import attach
 from counterfix.core.config import Config
 from counterfix.core.convert import record_from_openai as record_from_openai
-from counterfix.core.detector import Detector, run_detectors
+from counterfix.core.detector import STOPPED_KEY, Detector, run_detectors
 from counterfix.core.diagnosis import Diagnosis, Finding, RetryAttempt
 from counterfix.core.presets import redact
 from counterfix.core.record import CallRecord, Timing
@@ -90,6 +90,7 @@ class _Guard:
         response: Any,
         latency_ms: float,
         timing: Timing | None = None,
+        stopped: bool = False,
     ) -> Diagnosis | None:
         """Build the record, run detectors, attach the result. Never raises if fail_open."""
         try:
@@ -97,6 +98,8 @@ class _Guard:
                 request, response, latency_ms=latency_ms, provider=self.provider
             )
             record.timing = timing
+            if stopped:
+                record.metadata[STOPPED_KEY] = True
         except Exception as exc:
             if not self.config.fail_open:
                 raise
@@ -229,8 +232,9 @@ class _Guard:
 
         kind = self.stream_kind
 
-        def done(response: Any, timing: Timing) -> Diagnosis | None:
-            return self.diagnose(kwargs, response, (time.perf_counter() - start) * 1000, timing)
+        def done(response: Any, timing: Timing, stopped: bool) -> Diagnosis | None:
+            ms = (time.perf_counter() - start) * 1000
+            return self.diagnose(kwargs, response, ms, timing, stopped)
 
         if inspect.isawaitable(result):
 

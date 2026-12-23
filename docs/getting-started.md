@@ -18,7 +18,7 @@ pip install counterfix
 ```
 
 - **Python:** 3.10 or newer (tested on 3.10 to 3.14).
-- **Core dependencies:** pydantic, jsonschema, json-repair, tenacity. No API key is needed
+- **Core dependencies:** pydantic, jsonschema and json-repair. No API key is needed
   to install or to run the live checks.
 - **Optional extras**, only if your project does not have the SDK yet:
 

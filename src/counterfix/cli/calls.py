@@ -8,11 +8,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from counterfix._internal.lines import cut_off, read_json_lines
 from counterfix.cli.common import (
     _cli_judge,
     _print_issue,
     _prompts,
     _rerun_caller,
+    _row_saver,
 )
 from counterfix.core.presets import redact
 from counterfix.judges.base import Judge
@@ -53,7 +55,15 @@ def cmd_lint(args: argparse.Namespace) -> int:
         if not path.is_file():
             print(f"Not a file: {name}")
             return 2
-        for label, prompt, params in _prompts(path):
+        try:
+            prompts = list(_prompts(path))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            why = f"no {exc} field" if isinstance(exc, KeyError) else str(exc)
+            print(
+                f"{name}: cannot read the prompts ({why}). Give a text file, or JSON with messages"
+            )
+            return 2
+        for label, prompt, params in prompts:
             total += 1
             issues = lint(prompt, params=params, rules=rules, judge=judge)
             if not issues and not args.quiet:
@@ -104,7 +114,12 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     if args.html:
         Path(args.html).write_text(html_report(reports), encoding="utf-8")
         print(f"\nHTML report written to {args.html}")
-    return 1 if args.fail_on_failure and any(not d.ok for d in reports) else 0
+    if not args.fail_on_failure:
+        return 0
+    if any(not d.ok for d in reports):
+        return 1
+    # a judge that failed is not a clean result: a CI gate must not pass on it
+    return 2 if any(d.check_failed is not None for d in reports) else 0
 
 
 def cmd_fix(args: argparse.Namespace) -> int:
@@ -140,7 +155,9 @@ def cmd_fix(args: argparse.Namespace) -> int:
         except (ImportError, AttributeError, ValueError, OSError) as exc:
             print(f"Cannot load the check {args.check}: {exc}")
             return 2
-    rows, fixed = [], 0
+    rows: list[dict[str, Any]] = []
+    fixed = 0
+    save = _row_saver(rows, args.out)
     for n, record in enumerate(records, 1):
         target: Any = record
         if check is None:  # with a check, the check decides which calls failed
@@ -171,8 +188,9 @@ def cmd_fix(args: argparse.Namespace) -> int:
             continue
         fixed += result.fix is not None
         print(f"--- call {n} ({record.model})\n{result.explain()}\n")
-        rows.append(
+        save(
             {
+                "check": getattr(args, "check", None),
                 "record": record.model_dump(mode="json"),
                 "fix": None if result.fix is None else result.fix.model_dump(mode="json"),
                 "result": result.model_dump(mode="json", exclude={"diagnosis"}),
@@ -180,8 +198,6 @@ def cmd_fix(args: argparse.Namespace) -> int:
         )
     print(f"{len(rows)} flagged call(s), {fixed} with a verified fix.")
     if args.out:
-        lines = [json.dumps(r, ensure_ascii=False) for r in rows]
-        Path(args.out).write_text("\n".join(lines) + "\n" if lines else "", encoding="utf-8")
         print(f"Saved to {args.out}; make tests with: counterfix export-tests {args.out}")
     return 0
 
@@ -193,7 +209,11 @@ def cmd_export_tests(args: argparse.Namespace) -> int:
     if not path.is_file():
         print(f"Not a file: {path}")
         return 2
-    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
-    n = export_tests(rows, Path(args.out))
+    try:
+        rows = [json.loads(ln) for ln in read_json_lines(path) if ln.strip() and not cut_off(ln)]
+        n = export_tests(rows, Path(args.out))
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"{path}: not a file written by `counterfix fix --out` ({exc})")
+        return 2
     print(f"Wrote {n} case(s) to {Path(args.out).with_suffix('.json')} and the test to {args.out}")
     return 0

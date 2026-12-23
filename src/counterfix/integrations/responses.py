@@ -295,6 +295,7 @@ def record_from_responses(
     return CallRecord(
         provider=provider,
         model=_get(response, "model") or request.get("model"),
+        requested_model=request.get("model"),
         messages=messages_from_input(request.get("instructions"), request.get("input")),
         params=chat_params(request),
         response_text=text if text is not None else refusal,
@@ -319,6 +320,10 @@ class ResponsesParts:
         self.final: Any = None
         self.text: list[str] = []
         self.model: Any = None
+
+    @property
+    def complete(self) -> bool:
+        return self.final is not None
 
     def feed(self, event: Any) -> tuple[bool, bool]:
         kind = str(_get(event, "type") or "")

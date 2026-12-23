@@ -9,6 +9,7 @@ import threading
 import warnings
 from pathlib import Path
 
+from counterfix._internal.lines import json_lines
 from counterfix.judges.base import Judge, JudgeTask, Verdict
 
 _FILE_LOCKS: dict[str, threading.Lock] = {}
@@ -44,7 +45,7 @@ class CachedJudge:
         if self.path.is_file():
             with self._lock:
                 text = self.path.read_bytes().decode("utf-8", errors="replace")
-            for line in text.splitlines():
+            for line in json_lines(text):
                 if not line.strip():
                     continue
                 try:

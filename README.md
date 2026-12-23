@@ -112,7 +112,7 @@ counterfix fix results.json        # changes tested against an unchanged retry
 pip install counterfix
 ```
 
-The core has 4 small dependencies and needs no API key. counterfix is an independent
+The core has 3 small dependencies and needs no API key. counterfix is an independent
 open-source project, not affiliated with any model provider. If your project already has
 the OpenAI or Anthropic SDK, nothing else is needed; otherwise add it with
 `pip install "counterfix[openai]"` or `"counterfix[anthropic]"`.
@@ -359,7 +359,7 @@ Design rules:
 - **Fail open.** If counterfix itself errors, your call still returns normally.
 - **Your errors stay yours.** Exceptions from the provider reach your code unchanged.
 - **Safe defaults.** Live mode only flags failures and makes no extra LLM calls.
-- **Light core.** The core depends on 4 small libraries; providers and heavy tools are extras.
+- **Light core.** The core depends on 3 small libraries; providers and heavy tools are extras.
 
 ## Failure types
 

@@ -10,6 +10,7 @@ from counterfix.detect.instructions.constraint import (
     _RELATION,
     Constraint,
     _counted,
+    _instructed,
     _per_item,
 )
 from counterfix.detect.instructions.reading import (
@@ -56,12 +57,9 @@ def _word_counts(prompt: str) -> list[Constraint]:
         if m.group("cmp") is None and m.group("tail") is None:
             continue  # "a 300 words essay" is a target, not a limit
         if m.group("cmp") is None or (m.group("cmp") or "").lower() == "in":
-            if not m.group("tail"):
+            if not m.group("tail") or not _instructed(prompt, m.start()):
                 continue  # "in 50 words" is a target too
-            # "50 words or fewer", "in 50 words max": an upper limit
-            m2 = re.match(r"", "")  # placeholder to keep types simple
-            del m2
-            n = _number(m.group("n"))
+            n = _number(m.group("n"))  # "50 words or fewer", "in 50 words max": an upper limit
 
             def limit(answer: str, n: int = n) -> str | None:
                 count = len(words(answer))
@@ -78,7 +76,7 @@ def _word_counts(prompt: str) -> list[Constraint]:
 def _item_counts(prompt: str) -> list[Constraint]:
     out = []
     for m in _ITEM_COUNT.finditer(prompt):
-        if _per_item(prompt, m.start()):
+        if _per_item(prompt, m.start()) or not _instructed(prompt, m.start()):
             continue
         noun = m.group("noun").lower()
         bullets = noun.startswith("bullet")
@@ -109,7 +107,7 @@ def paragraphs(answer: str) -> list[str]:
 def _paragraph_counts(prompt: str) -> list[Constraint]:
     out = []
     for m in _PARAGRAPH_COUNT.finditer(prompt):
-        if _per_item(prompt, m.start()):
+        if _per_item(prompt, m.start()) or not _instructed(prompt, m.start()):
             continue
         op, word = _RELATION.get((m.group("cmp") or "").lower() or None, ("==", "exactly"))
         n = _number(m.group("n"))
@@ -126,7 +124,7 @@ def _paragraph_counts(prompt: str) -> list[Constraint]:
 
 def _numbered(prompt: str) -> list[Constraint]:
     m = re.search(r"\bnumber them\b|\bnumbered\s+(?:list|items|points|tips|steps)\b", prompt, re.I)
-    if not m:
+    if not m or not _instructed(prompt, m.start()):
         return []
 
     def test(answer: str) -> str | None:

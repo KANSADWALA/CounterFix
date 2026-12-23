@@ -79,6 +79,19 @@ Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
 * The `Accept-Encoding: gzip, deflate` header is a request: a server that still sends brotli
   fails with brotli older than 1.2 installed.
 
+## Checks in code
+
+* **Refusal and instruction checks are phrase rules.** A refusal is recognised in English,
+  Spanish and Hindi, in the model's own voice; a sentence about what a policy forbids is not
+  reported as F3 but still puts `fix()` on its guard. Instructions are read from the prompt
+  outside quoted passages, and a count that the prompt only reports ("I wrote 3 paragraphs")
+  or asks about ("What are the 3 steps?") is not taken as an instruction. Wordings outside
+  the rules are still missed.
+* **Code runs with a time limit everywhere, a memory limit only on Linux and macOS.** The
+  subprocess sandbox caps memory, CPU time and file size there; on Windows only the time
+  limit holds (the process tree is killed), so `memory_mb` is not enforced. Use
+  `sandbox="docker"` for code you do not trust.
+
 ## Security model
 
 * Trust for API keys is by host name; your own environment (`COUNTERFIX_TRUSTED_HOSTS`,

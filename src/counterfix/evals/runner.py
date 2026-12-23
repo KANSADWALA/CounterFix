@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from counterfix._internal.lines import append_line
 from counterfix.core.caller import DailyLimitError, ModelCaller
 from counterfix.core.diagnosis import Diagnosis, Evidence, Finding
 from counterfix.core.presets import redact
@@ -220,8 +221,8 @@ def evaluate(
                 "asked": asked,
                 "record": record.model_dump(mode="json"),
             }
-            with write_lock, out_path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+            with write_lock:
+                append_line(out_path, json.dumps(line, ensure_ascii=False))
         return record
 
     if concurrency > 1 and live and len(items) > 1:
@@ -267,9 +268,8 @@ def evaluate(
             diagnosis = diagnose(record, judge=judge if (judging and not passed) else False)
         if judging and not passed and record.error is None:
             judge_name = judge_name or getattr(judge, "name", None) or diagnosis.judge
-            if diagnosis.errors:
-                first = next(iter(diagnosis.errors.values()))
-                result.judge_errors.append(f"{item.id}: {first[:160]}")
+            if diagnosis.check_failed is not None:
+                result.judge_errors.append(f"{item.id}: {diagnosis.check_failed[:160]}")
         diagnosis = _with_metric_findings(diagnosis, results)
         causes = [
             f.failure_type.value for f in sorted(diagnosis.findings, key=lambda f: -f.confidence)

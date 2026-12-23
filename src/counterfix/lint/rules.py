@@ -1,7 +1,7 @@
 """Rule-based prompt lint checks. No LLM calls.
 
 Each rule names the failure type it tends to cause. Rules L2, L5 and L6 need meaning
-(conflicts, contradictions, missing referents) and arrive with the judge in Phase 3.
+(conflicts, contradictions, missing referents) need the judge (see ``JUDGE_RULES``).
 """
 
 from __future__ import annotations

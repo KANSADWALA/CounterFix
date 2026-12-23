@@ -130,6 +130,20 @@ def _answer_shape(prompt: str) -> list[Constraint]:
     return out
 
 
+_SHAPE_PARSERS = (
+    _sentence_counts,
+    _word_counts,
+    _item_counts,
+    _paragraph_counts,
+    _numbered,
+    _question_ending,
+    _letter_case,
+    _language,
+    _spelling,
+    _answer_shape,
+)
+"""Parsers that read the prompt with quoted text blanked out (see ``extract_constraints``)."""
+
 _PARSERS = (
     _sentence_counts,
     _word_counts,
@@ -147,16 +161,25 @@ _PARSERS = (
 )
 
 
+_QUOTES = re.compile(r"\"[^\"\n]{1,200}\"|'[^'\n]{2,200}'")
+
+
 def extract_constraints(prompt: str) -> list[Constraint]:
     """Every instruction in ``prompt`` that code can verify, without duplicates."""
     prompt = straight_quotes(" ".join(prompt.split()))
+    # Quoted text is material to work on ("Translate 'answer in one word' into French"), so
+    # shape rules read it blanked out. The rules that need the quotes (banned words, "start
+    # with 'X'") read the prompt itself; blanking keeps every position, so both agree.
+    masked = _QUOTES.sub(
+        lambda m: m.group(0)[0] + " " * (len(m.group(0)) - 2) + m.group(0)[-1], prompt
+    )
     seen: dict[tuple[str, str], Constraint] = {}
     # In a JSON request, "<one sentence>" or "3 items" describe fields, not the whole reply.
     is_json = bool(re.search(r"\bjson\b", prompt, re.IGNORECASE))
     for parser in _PARSERS:
         if is_json and parser in (_sentence_counts, _word_counts, _item_counts, _paragraph_counts):
             continue
-        for constraint in parser(prompt):
+        for constraint in parser(masked if parser in _SHAPE_PARSERS else prompt):
             seen.setdefault((constraint.kind, constraint.description), constraint)
     return list(seen.values())
 

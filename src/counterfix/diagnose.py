@@ -58,6 +58,7 @@ def _judged(record: CallRecord, client: Any, judge: Any, config: Config) -> Diag
         target_model=record.model,
         fallback_client=client,
         fallback_provider=record.provider,
+        fallback_model=record.rerun_model,
     )
     result = run_detectors(record, default_detectors() + judge_detectors(chosen), config)
     _add_confidence(record, result)

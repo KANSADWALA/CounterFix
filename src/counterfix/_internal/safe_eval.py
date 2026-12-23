@@ -116,10 +116,14 @@ def _eval(node: ast.AST, env: dict[str, Any] | None = None) -> Any:
             and abs(right) > MAX_EXPONENT
         ):
             raise UnsafeExpression("exponent too large")
-        if isinstance(node.op, ast.Mult) and (isinstance(left, str) or isinstance(right, str)):
-            count = right if isinstance(left, str) else left
-            if not isinstance(count, int) or count > MAX_LEN:
-                raise UnsafeExpression("string repetition too large")
+        if isinstance(node.op, ast.Mod) and isinstance(left, str):
+            raise UnsafeExpression("string formatting is not allowed")  # '%999999999d' % 1
+        if isinstance(node.op, ast.Mult):
+            for items, count in ((left, right), (right, left)):
+                if isinstance(items, str | list | tuple) and (
+                    not isinstance(count, int) or len(items) * count > MAX_LEN
+                ):
+                    raise UnsafeExpression("repetition too large")
         return _check_size(_BINOPS[type(node.op)](left, right))
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY:
         return _UNARY[type(node.op)](_eval(node.operand, env))
@@ -190,4 +194,7 @@ def safe_eval(expression: str) -> Any:
         tree = ast.parse(expression.strip(), mode="eval")
     except SyntaxError as exc:
         raise UnsafeExpression(f"not a valid expression: {exc.msg}") from exc
-    return _eval(tree, {_STEPS: _Counter(MAX_STEPS)})
+    try:
+        return _eval(tree, {_STEPS: _Counter(MAX_STEPS)})
+    except (OverflowError, RecursionError) as exc:
+        raise UnsafeExpression(f"cannot be computed: {exc}") from exc

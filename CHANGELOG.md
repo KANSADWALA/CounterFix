@@ -4,6 +4,67 @@ All notable changes to counterfix. Versions follow [semantic versioning](https:/
 
 ## Unreleased
 
+**Code review of 2026-12-21: correctness fixes across diagnosis, fixes and the plugs.**
+A judge that fails no longer reads as a clean call, a change that cannot run no longer ends
+the whole fix search, and an exported regression test no longer passes without checking what
+it is about. Version is `0.5.4.dev0`; nothing here is released yet.
+
+Diagnosis
+- `Diagnosis.check_failed` says why a call was not fully checked (a judge that failed, a
+  check that broke). `summary()` and `explain()` say so, `text_report()` counts such calls,
+  `counterfix.testing.assert_ok` raises on one, `evaluate()` lists it in `judge_errors`, and
+  `counterfix diagnose --fail-on-failure` exits 2 instead of 0. `ok` still means "no failure
+  found", which is not "every check ran".
+- F2: a prompt *about* JSON ("how do I return JSON from Flask?", "here is a JSON object") is
+  no longer read as a request for a JSON answer; requests ("answer in JSON", "output format:
+  JSON", "only valid JSON") still are.
+- F3: "violates the policy" is reported as a refusal only in the model's own voice ("my
+  policies", "I can't"); said of a rule it is no longer F3, and still puts `fix()` on guard.
+- F6: a count the prompt reports ("I wrote 3 paragraphs") or asks about ("What are the 3
+  steps?") is no longer taken as an instruction, instructions inside quoted passages are the
+  passage and not the request, and a sentence no longer ends at "Dr." or "e.g.".
+- F8: "10-20" no longer reads as -20 and "1,2,3" no longer as 123; an answer rounded
+  correctly to the decimals it shows (0.33 for 1/3) now counts as right.
+- A structured-output refusal (`message.refusal`, content null) is read as the answer, so F3
+  is found; OpenTelemetry spans carry their tool calls into `record.tool_calls`.
+- A stream closed before its end is recorded and marked, not checked as a short or empty
+  answer.
+
+Fixes
+- An error that belongs to one change (a `max_tokens` the provider refuses, say) ends that
+  change, not the search: `unreachable` is now for the model being unreachable (daily quota,
+  key, model name, nothing getting through), and `stopped` names changes whose every call
+  failed.
+- A "raise the limit" change never lowers it: at or above the ceiling counterfix asks for a
+  shorter answer instead, and a retry rule's cap no longer undercuts the limit the call had.
+- Re-runs ask for the model the call asked for (`CallRecord.requested_model`, `rerun_model`),
+  not the dated or aliased name the provider answered with.
+- `check=` accepts a numpy-style boolean; the judge's unmet instructions reach the checklist
+  change.
+
+Plugs and tooling
+- The LangChain callback keeps retrieved documents with the request they belong to (nested
+  chains included) and attaches none from a retriever called outside a chain.
+- Exported regression tests: a case about a failure only a judge can see needs
+  `--counterfix-judge` (skipped locally, failed in CI), and a case fixed with your own check
+  runs that check again.
+- Logs survive a crash: a line cut short is skipped with a warning, appends never glue two
+  lines together, and an answer containing U+2028 stays on one line.
+- `counterfix fix --out` writes each result as it is found; `lint`, `compare` and
+  `export-tests` explain a file they cannot read instead of raising; `compare --model` keeps
+  going when one call fails.
+- The judge picker prefers a local model of another maker, and warns when the only judge
+  found is the model being checked.
+- Promptfoo's `is-json` with a schema is validated against that schema.
+- Model-written code: the results marker has a random part per run, so code that prints the
+  fixed text no longer passes (code written to read its own program file still could); on Windows the process tree is killed at the time limit.
+- `safe_eval` refuses string formatting and oversized repetition, and reports a number too
+  large to compute as a bad expression.
+- A provider is read from the host of a base URL, not from any part of it; the MCP server
+  reads `.env` for every tool and no longer splits "qwen2.5:3b" into provider and model.
+- `tenacity` is no longer a dependency (it was unused): the core needs pydantic, jsonschema
+  and json-repair.
+
 **Verification (library): failures set aside as caused by another are checked again.**
 When one mistake has a root cause, the other failures it explains are set aside
 (`report.suppressed`), for example a false claim (F4) or a silent ambiguity (F9) under a
@@ -30,6 +91,11 @@ wrong).
 
 Bench tooling (below); the library is otherwise unchanged.
 
+- **Fix-rate bench (`bench/fix_seed.py`).** A search whose change was ruled out for adding a
+  failure (`regression_detected`) is now a finished row. It was marked incomplete, so it was
+  run again until it went well and never counted, which would have made the fix rate look
+  better than it is. New `--judge SPEC` (repeat for a panel) and `--target PROVIDER`; the
+  report names the judge that was used.
 - **Run manifests (`bench/_harness.py`, schema 2).** Manifests now carry
   `"schema_version": 2`. In `versions`, the old `counterfix` field (the installed
   distribution's metadata, which an editable install can leave out of date) is replaced

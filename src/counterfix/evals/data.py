@@ -36,6 +36,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from counterfix._internal.lines import json_lines
+from counterfix._internal.loading import load_callable as load_callable
 from counterfix.core.record import Message
 
 _INPUTS = ("prompt", "question", "input")
@@ -80,7 +82,7 @@ def read_rows(path: str | Path) -> list[dict[str, Any]]:
             raise ValueError(f"{p}: expected a list of items")
         return rows
     rows = []
-    for n, line in enumerate(text.splitlines(), 1):
+    for n, line in enumerate(json_lines(text), 1):
         if line.strip():
             try:
                 rows.append(json.loads(line))
@@ -161,7 +163,16 @@ def make_items(
                         fill["context"] = joined(chunks)
                     prompt = template.format(**fill)
                 except KeyError as exc:
-                    raise ValueError(f"item {n + 1}: template field {exc} is missing") from exc
+                    raise ValueError(
+                        f"item {n + 1}: the template asks for a field {exc} the row does not"
+                        " have; for a literal brace in the prompt (JSON, LaTeX), double it:"
+                        " {{ and }}"
+                    ) from exc
+                except (IndexError, ValueError) as exc:
+                    raise ValueError(
+                        f"item {n + 1}: the template cannot be filled in ({exc}); for a literal"
+                        " brace in the prompt (JSON, LaTeX), double it: {{ and }}"
+                    ) from exc
             else:
                 prompt = row.get(input) if input else _first(row, _INPUTS)
             if prompt in (None, ""):
@@ -231,34 +242,8 @@ def is_suite(path: str | Path) -> bool:
         return True
     if p.suffix == ".json":
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
+            data = json.loads(p.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError):
             return False
         return isinstance(data, dict) and "data" in data
     return False
-
-
-def load_callable(spec: str) -> Any:
-    """``package.module:function`` (or ``path/to/file.py:function``) -> the function."""
-    import importlib
-    import importlib.util
-    import sys
-
-    target, sep, attr = spec.rpartition(":")
-    if not sep or not target or not attr:
-        raise ValueError("use module:function, e.g. myapp.rag:answer")
-    if target.endswith(".py"):
-        location = Path(target).resolve()
-        loaded = importlib.util.spec_from_file_location(location.stem, location)
-        if loaded is None or loaded.loader is None:
-            raise ImportError(f"cannot load {target}")
-        module = importlib.util.module_from_spec(loaded)
-        loaded.loader.exec_module(module)
-    else:
-        if str(Path.cwd()) not in sys.path:
-            sys.path.insert(0, str(Path.cwd()))
-        module = importlib.import_module(target)
-    fn = getattr(module, attr)
-    if not callable(fn):
-        raise ValueError(f"{attr} is not callable")
-    return fn

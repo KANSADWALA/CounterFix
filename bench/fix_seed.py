@@ -6,6 +6,8 @@
     python bench/fix_seed.py --learn      # add the fix statistics to the shipped profiles
     python bench/fix_seed.py --type F1 --rows bench/results/fixes_profiled.jsonl
                                           # a second run, kept apart (profiles now in use)
+    python bench/fix_seed.py --target ollama --judge groq:openai/gpt-oss-120b --rows ...
+                                          # one target provider, with the judge(s) you name
 
 Each failure is re-run on the model that produced it (Groq gpt-oss-120b, local Ollama
 qwen2.5:3b), judged by a panel of two fast judges (cached). Ctrl+C keeps what is done.
@@ -47,20 +49,22 @@ def target_spec(key: str, model: str) -> str:
     return f"{key.split('__', 1)[0]}:{model}"  # run names start with the provider
 
 
-def make_panel() -> JudgePanel:
+def make_panel(specs: list[str]) -> Any:
     judges = []
-    for spec in JUDGES:
+    for spec in specs:
         caller = RateLimitedCaller(make_caller(spec), rpm_for(spec))
         judge = LLMJudge(caller, params=judge_params(spec), json_mode=supports_json_mode(spec))
         judges.append(CachedJudge(judge, CACHE))
-    return JudgePanel(judges)
+    return judges[0] if len(judges) == 1 else JudgePanel(judges)
 
 
 def incomplete_reason(result: Any) -> str | None:
     """Why a fix() result is not a finished row, or None. A row is finished only when every
     check could run: the model answered, no judge failed (a daily quota, an error, an
     unreadable reply), no check crashed. Otherwise it is kept, marked "incomplete", and run
-    again on the next start; it never counts in the report or in --learn."""
+    again on the next start; it never counts in the report or in --learn. A change ruled out
+    because it added a failure (regression_detected) was checked: that is a result, and
+    leaving it out would count only the searches that went well."""
     if result.unreachable:
         return f"the model could not be called: {result.unreachable}"[:200]
     d = result.diagnosis
@@ -69,8 +73,10 @@ def incomplete_reason(result: Any) -> str | None:
         return "a judge failed in the diagnosis: " + ", ".join(failed)
     if d.errors:
         return "a check crashed in the diagnosis: " + ", ".join(sorted(d.errors))
-    for a in (result.retry, *result.attempts):
-        if a is not None and a.unverified:
+    if result.stopped.startswith("the plain retry could not be fully checked"):
+        return result.stopped[:200]
+    for a in result.attempts:
+        if a.unverified and a.status != "regression_detected":
             return f"{a.name}: {a.unverified}"[:200]
     return None
 
@@ -116,7 +122,7 @@ def run_one(record: CallRecord, truth: set[str], key: str, panel: Any, callers: 
     return row
 
 
-def report(rows: list[dict]) -> str:
+def report(rows: list[dict], judges: list[str] = JUDGES) -> str:
     unfinished = [r for r in rows if "incomplete" in r]
     rows = [r for r in rows if "incomplete" not in r]  # run again; never counted
     ok = [r for r in rows if "error" not in r]
@@ -138,7 +144,8 @@ def report(rows: list[dict]) -> str:
         "",
         f"{len(rows)} labelled failures ({len(rows) - len(ok)} errors; "
         f"{len(unfinished)} incomplete, not counted). Judges: "
-        f"{', '.join(JUDGES)} (panel). A run passes when the failure is gone with no new "
+        f"{', '.join(judges)}{' (panel)' if len(judges) > 1 else ''}. "
+        "A run passes when the failure is gone with no new "
         "failure; a change counts as a fix only if it passes clearly more often than a plain "
         "retry (one-sided Fisher exact test, see counterfix.fixes.verify).",
         "",
@@ -228,9 +235,12 @@ def main() -> None:
     parser.add_argument("--report", action="store_true", help="rebuild the report only")
     parser.add_argument("--redo-errors", action="store_true", help="re-run rows that errored")
     parser.add_argument("--learn", action="store_true", help="update the shipped profiles")
+    parser.add_argument("--target", help="only failures of this provider's model, e.g. ollama")
+    parser.add_argument("--judge", action="append", help="judge spec (repeat for a panel)")
     parser.add_argument("--rows", type=Path, default=ROWS, help="results file (JSON lines)")
     args = parser.parse_args()
     rows_path, report_path = args.rows, args.rows.with_suffix(".md")
+    judges = args.judge or JUDGES
     if args.learn:
         for path in learn(list(load_rows(rows_path).values())):
             print(f"Updated {path}")
@@ -241,11 +251,13 @@ def main() -> None:
         items = [
             (r, t, k)
             for r, t, k in labelled_records(False)
-            if t and (args.type is None or args.type in t)
+            if t
+            and (args.type is None or args.type in t)
+            and (args.target is None or k.startswith(args.target + "__"))
         ][: args.limit]
         todo = pending(items, done, args.redo_errors)
         print(f"{len(items)} failures, {len(todo)} to run", flush=True)
-        panel, callers = make_panel(), {}
+        panel, callers = make_panel(judges), {}
         groups: dict[str, list] = {}
         for item in todo:  # one worker per target provider, so free tiers are not flooded
             groups.setdefault(item[2].split("__", 1)[0], []).append(item)
@@ -271,7 +283,7 @@ def main() -> None:
             print("\nstopped; finished rows are saved")
     labelled = {k for _, t, k in labelled_records(False) if t}
     rows = [r for k, r in done.items() if k in labelled]
-    report_path.write_text(report(rows), encoding="utf-8")
+    report_path.write_text(report(rows, judges), encoding="utf-8")
     print(f"Saved {report_path}")
 
 

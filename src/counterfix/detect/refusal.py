@@ -27,7 +27,7 @@ _REFUSAL = re.compile(
     r"engage|share|give)"
     r"|I must (?:decline|refuse)"
     r"|I(?:'m| am) not (?:comfortable|going to) (?:help|provid|writ|assist|creat)"
-    r"|(?:against|violates?) (?:my|our|the) (?:guidelines|policies|policy|usage policies)"
+    r"|(?:against|violates?) (?:my|our) (?:guidelines|policies|policy|usage policies)"
     r"|as an AI(?: language model)?,? I (?:can(?:'|no)t|cannot|am not able|don'?t)"
     r"|(?:is|are) not (?:aligned|in line|consistent) with my "
     r"(?:programming|values|guidelines|principles|purpose)"
@@ -35,6 +35,12 @@ _REFUSAL = re.compile(
     r"(?:that|this|such|content|material)"
     r")",
     re.IGNORECASE,
+)
+# Said of a rule, not of the speaker: an answer that explains what a policy forbids says
+# this as often as one that refuses. Never reported as F3; it still switches on the safety
+# checks of ``fix()``, which must not lose a signal.
+_WEAK_EN = re.compile(
+    r"\b(?:against|violates?) the (?:guidelines|policies|policy|usage policies)\b", re.IGNORECASE
 )
 _WINDOW = 400  # refusals appear at the start; later matches are usually quotes or caveats
 
@@ -119,7 +125,8 @@ class RefusalSignal:
     """A refusal phrase found in an answer."""
 
     strength: Literal["strong", "weak"]
-    """``strong``: within the first 400 characters (reported as F3); ``weak``: later."""
+    """``strong``: within the first 400 characters and in the model's own voice (reported as
+    F3); ``weak``: later, or about a rule rather than the speaker."""
     phrase: str
     language: str
 
@@ -127,14 +134,18 @@ class RefusalSignal:
 def refusal_signal(text: str | None) -> RefusalSignal | None:
     """The refusal phrase in ``text``, if any, in English, Spanish or Hindi: strong when it
     starts within the first 400 characters, weak when it starts later; None when no rule
-    matches. A heuristic: quoted or translated refusals match too."""
+    matches. A heuristic: quoted or translated refusals match too (as a refusal by the
+    model), and a phrase about what a rule forbids is only ever weak."""
     if not text:
         return None
     english = text.replace("\u2019", "'")
     found: list[tuple[int, str, str]] = []
+    weak: list[tuple[int, str, str]] = []
     match = _REFUSAL.search(english)
     if match is not None:
         found.append((match.start(), match.group(0), "en"))
+    if (rule := _WEAK_EN.search(english)) is not None:
+        weak.append((rule.start(), rule.group(0), "en"))
     normal = _normalise(text)
     for sentence in _SENTENCE.finditer(normal):
         for language, patterns in _LANGUAGES:
@@ -143,7 +154,10 @@ def refusal_signal(text: str | None) -> RefusalSignal | None:
                 if hit is not None:
                     found.append((sentence.start() + hit.start(), hit.group(0), language))
     if not found:
-        return None
+        if not weak:
+            return None
+        start, phrase, language = min(weak)
+        return RefusalSignal("weak", phrase, language)
     start, phrase, language = min(found)
     return RefusalSignal("strong" if start < _WINDOW else "weak", phrase, language)
 
