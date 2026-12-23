@@ -55,6 +55,14 @@ Plugs and tooling
   going when one call fails.
 - The judge picker prefers a local model of another maker, and warns when the only judge
   found is the model being checked.
+- A guarded Anthropic client with no other judge is judged through the Anthropic API; every
+  judge check used to fail on it ("'Anthropic' object has no attribute 'chat'").
+- `exact_match` and `contains` keep decimal points and signs inside numbers ("1.5" no longer
+  matches "15", "-5" no longer "5", "C#" no longer "C"), and an empty answer matches nothing.
+- Files saved as UTF-8 with a BOM (PowerShell 5.1 does this) are read: logs and suite files.
+- Clearer errors: a template with a literal brace says to double it, a `--judge` given as
+  `MODEL@URL` says judges take a provider spec, and `counterfix.otel.export()` without the
+  OpenTelemetry SDK says what to install.
 - Promptfoo's `is-json` with a schema is validated against that schema.
 - Model-written code: the results marker has a random part per run, so code that prints the
   fixed text no longer passes (code written to read its own program file still could); on Windows the process tree is killed at the time limit.
