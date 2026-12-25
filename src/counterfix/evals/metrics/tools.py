@@ -70,9 +70,13 @@ def _offered(record: CallRecord) -> set[str]:
     return {n for n in names if n}
 
 
-def check_call(record: CallRecord, reference: Any) -> tuple[bool, str, str | None, dict[str, Any]]:
+def check_call(
+    record: CallRecord, reference: Any, *, allow_extra: bool = False
+) -> tuple[bool, str, str | None, dict[str, Any]]:
     """(passed, why, cause or None, details) for the record's tool calls against the
-    expected call(s)."""
+    expected call(s). A call nobody expected fails as ``extra_call`` (as in BFCL, where
+    the calls must match one for one: an extra call to a tool that writes, sends or pays
+    is a real mistake) unless ``allow_extra``."""
     calls = _calls(record)
     if isinstance(reference, str) and reference.strip().lower() in NO_CALL:
         if not calls:
@@ -117,20 +121,25 @@ def check_call(record: CallRecord, reference: Any) -> tuple[bool, str, str | Non
                 why = f"{want['name']}: {key}={args[key]!r}, expected {value!r}"
                 return False, why, "bad_arguments", {"expected": want}
     extra = len(calls) - len(used)
+    if extra and not allow_extra:
+        names = ", ".join(n for i, (n, _) in enumerate(calls) if i not in used)
+        return False, f"also called {names}, which was not expected", "extra_call", {}
     tail = f" (and {extra} more call(s))" if extra else ""
     return True, f"called {', '.join(w['name'] for w in expected)} correctly{tail}", None, {}
 
 
 class ToolCallMatch(Metric):
     """1.0 when the model made the expected tool call(s); a miss is F14 with its cause
-    (no_call, extra_call, wrong_tool, unknown_tool, bad_arguments)."""
+    (no_call, extra_call, wrong_tool, unknown_tool, bad_arguments). Calls beyond the
+    expected ones fail unless the metric is made with ``allow_extra=True``."""
 
     name = "tool_call"
     default_threshold = 1.0
     failure_type = FailureType.TOOL_MISUSE
 
     def compute(self, record: CallRecord, reference: Any) -> tuple[float | None, str]:
-        ok, why, cause, details = check_call(record, reference)
+        allow = bool(self.options.get("allow_extra", False))
+        ok, why, cause, details = check_call(record, reference, allow_extra=allow)
         record.metadata[TOOL_KEY] = {"cause": cause, "detail": why, **details}
         if cause is None and not ok:
             return None, why

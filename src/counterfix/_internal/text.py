@@ -77,3 +77,16 @@ def matches_reference(answer: str | None, reference: object) -> bool | None:
 def straight_quotes(text: str) -> str:
     """Curly quotes and apostrophes to straight ones, so patterns stay simple."""
     return text.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
+
+
+def _not_json(name: str) -> object:
+    raise ValueError(f"{name} is not valid JSON (RFC 8259 has no NaN or Infinity)")
+
+
+def strict_json(text: str) -> object:
+    """``json.loads`` without Python's ``NaN``, ``Infinity`` and ``-Infinity``, which are
+    not JSON (RFC 8259) and which other parsers (JavaScript, Go, jq) reject. Raises
+    ValueError (``json.JSONDecodeError`` for a syntax error)."""
+    import json
+
+    return json.loads(text, parse_constant=_not_json)

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import threading
 import time
@@ -29,14 +28,12 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from bench._groq_keys import make_rate_limited  # noqa: E402
 from bench.eval_judges import CACHE, labelled_records  # noqa: E402
 from counterfix import CallRecord, fix  # noqa: E402
-from counterfix.core.caller import RateLimitedCaller  # noqa: E402
 from counterfix.core.presets import (  # noqa: E402
     judge_params,
     load_env_file,
-    make_caller,
-    rpm_for,
     supports_json_mode,
 )
 from counterfix.judges import CachedJudge, JudgePanel, LLMJudge  # noqa: E402
@@ -48,17 +45,6 @@ _lock = threading.Lock()
 
 def target_spec(key: str, model: str) -> str:
     return f"{key.split('__', 1)[0]}:{model}"  # run names start with the provider
-
-
-def make_rate_limited(spec: str, timeout: float | None = None) -> Any:
-    """A paced caller; for groq: with several keys in GROQ_API_KEYS, one that rotates them."""
-    if spec.startswith("groq:") and "," in os.environ.get("GROQ_API_KEYS", ""):
-        from bench._groq_keys import RotatingGroqCaller
-
-        # ponytail: one token ledger per key for all Groq models (Groq counts per model), so
-        # a key fills up early when a run uses two models; per-model ledgers if that matters
-        return RotatingGroqCaller(spec.split(":", 1)[1], timeout=timeout)
-    return RateLimitedCaller(make_caller(spec, timeout=timeout), rpm_for(spec))
 
 
 def make_panel(specs: list[str]) -> Any:

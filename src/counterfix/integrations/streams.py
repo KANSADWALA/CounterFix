@@ -19,7 +19,7 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
-from counterfix.core.convert import _get
+from counterfix.core.convert import _content_parts, _get
 from counterfix.core.record import Timing
 
 
@@ -47,7 +47,12 @@ class _OpenAIParts:
             delta = _get(choice, "delta")
             self.finish = _get(choice, "finish_reason") or self.finish
             self.logprobs += _get(_get(choice, "logprobs"), "content") or []
-            if (text := _get(delta, "content")) is not None:
+            if isinstance(text := _get(delta, "content"), list):  # content parts (Magistral)
+                text, thought = _content_parts(text)
+                if thought:
+                    self.reasoning.append(thought)
+                    reasoning_seen = True
+            if text is not None:
                 self.text.append(text)
                 text_seen = text_seen or bool(text)
             if isinstance(refusal := _get(delta, "refusal"), str) and refusal:

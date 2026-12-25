@@ -30,7 +30,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, ClassVar, TypeVar
 
 logger = logging.getLogger("bench.groq_keys")
 
@@ -70,28 +70,44 @@ class GroqRateLimiter:
     """Token usage per API key in a rolling window, persisted to disk (one file per key
     hash), with rotation to the next key when the active one would exceed its budget."""
 
-    _instance: GroqRateLimiter | None = None
+    _instance: GroqRateLimiter | None = None  # the ledger without a model (tests, old callers)
+    _instances: ClassVar[dict[str, GroqRateLimiter]] = {}
     _lock = threading.RLock()
 
-    def __init__(self, daily_token_budget: int = DEFAULT_DAILY_BUDGET, window_hours: float = 24.0):
+    def __init__(
+        self,
+        daily_token_budget: int = DEFAULT_DAILY_BUDGET,
+        window_hours: float = 24.0,
+        model: str = "",
+    ):
+        # Groq's limits are per model: one ledger per model, so a model that used up its day
+        # does not stop another (2026-12-23: qwen3.8-27b's daily limit blocked gpt-oss-120b)
+        self.model = model
         self.daily_token_budget = daily_token_budget
         self.window_seconds = window_hours * 3600
         self._keys: list[str] = self._load_key_list()
         self._active_idx: int = 0
         self._events: dict[str, list[tuple[float, int]]] = {}
         self._dead: set[str] = set()  # keys Groq rejected with 401, skipped for this process
+        self._cool: dict[str, float] = {}  # key hash -> time its per-minute 429 wears off
         for key in self._keys:
             h = self._hash_of(key)
             self._events[h] = self._load(h)
         self._restore_active_index()
 
     @classmethod
-    def get(cls) -> GroqRateLimiter:
+    def get(cls, model: str = "") -> GroqRateLimiter:
         with cls._lock:
-            if cls._instance is None:
-                cls._instance = cls()
-            cls._instance._maybe_reset_for_key_change()
-            return cls._instance
+            if not model:
+                if cls._instance is None:
+                    cls._instance = cls()
+                limiter = cls._instance
+            else:
+                if model not in cls._instances:
+                    cls._instances[model] = cls(model=model)
+                limiter = cls._instances[model]
+            limiter._maybe_reset_for_key_change()
+            return limiter
 
     @staticmethod
     def _load_key_list() -> list[str]:
@@ -145,9 +161,11 @@ class GroqRateLimiter:
     def active_key_hash(self) -> str:
         return self._hash_of(self.active_key()) if self._keys else ""
 
-    @staticmethod
-    def _usage_path(key_hash: str) -> Path:
-        return _DIR / f"groq_usage_{key_hash}.json"
+    def _usage_path(self, key_hash: str) -> Path:
+        slug = "".join(c if c.isalnum() else "-" for c in self.model)
+        return _DIR / (
+            f"groq_usage_{key_hash}_{slug}.json" if slug else f"groq_usage_{key_hash}.json"
+        )
 
     @staticmethod
     def _write_marker(key_hash: str) -> None:
@@ -227,7 +245,12 @@ class GroqRateLimiter:
                     raise RuntimeError("[RATE_LIMITER] No valid GROQ_API_KEY / GROQ_API_KEYS.")
                 h = self.active_key_hash()
                 used = self._used(h)
-                if h not in self._dead and used + estimated_tokens <= self.daily_token_budget:
+                now = time.time()
+                if (
+                    h not in self._dead
+                    and self._cool.get(h, 0.0) <= now
+                    and used + estimated_tokens <= self.daily_token_budget
+                ):
                     self._events.setdefault(h, []).append((time.time(), estimated_tokens))
                     self._save(h)
                     return
@@ -235,7 +258,7 @@ class GroqRateLimiter:
                 for offset in range(1, len(self._keys)):
                     idx = (self._active_idx + offset) % len(self._keys)
                     cand_hash = self._hash_of(self._keys[idx])
-                    if cand_hash in self._dead:
+                    if cand_hash in self._dead or self._cool.get(cand_hash, 0.0) > now:
                         continue
                     if self._used(cand_hash) + estimated_tokens <= self.daily_token_budget:
                         self._active_idx = idx
@@ -244,6 +267,24 @@ class GroqRateLimiter:
                         rotated = True
                         break
                 if rotated:
+                    continue
+                cooling = [
+                    until
+                    for k in self._keys
+                    if (kh := self._hash_of(k)) not in self._dead
+                    and (until := self._cool.get(kh, 0.0)) > now
+                    and self._used(kh) + estimated_tokens <= self.daily_token_budget
+                ]
+                if cooling:  # keys with budget are only waiting out a per-minute limit
+                    wait = min(max(0.5, min(cooling) - now), 300.0)
+                    logger.info(
+                        f"[RATE_LIMITER] Every key is at its per-minute limit: {wait:.0f}s."
+                    )
+                    self._lock.release()
+                    try:
+                        time.sleep(wait)
+                    finally:
+                        self._lock.acquire()
                     continue
                 if h in self._dead:  # only dead keys left with budget: nothing to wait for
                     raise RuntimeError("[RATE_LIMITER] Every remaining key is invalid.")
@@ -270,6 +311,19 @@ class GroqRateLimiter:
             else:
                 events.append((time.time(), max(0, int(actual) - int(estimated))))
             self._save(h)
+
+    def cool(self, key: str, seconds: float, estimated: int) -> None:
+        """Groq said this key is at its per-minute limit: give back the reservation (no
+        tokens were billed) and pass calls to other keys until the limit wears off."""
+        with self._lock:
+            h = self._hash_of(key)
+            self._cool[h] = max(self._cool.get(h, 0.0), time.time() + max(seconds, 1.0))
+            events = self._events.get(h, [])
+            for i in range(len(events) - 1, -1, -1):
+                if events[i][1] == estimated:
+                    del events[i]
+                    self._save(h)
+                    break
 
     def mark_exhausted(self, key: str, retry_after_s: float = 0.0) -> None:
         """Groq said this key's daily allowance is used up: fill its ledger so reserve()
@@ -350,28 +404,40 @@ def is_auth_error(exc: Exception) -> bool:
     return "Error code: 401" in msg or "invalid_api_key" in msg or "Invalid API Key" in msg
 
 
-def call_groq(estimated_tokens: int, fn: Callable[[str], T], max_retries: int = 5) -> T:
-    """reserve() budget, call fn(api_key) with per-minute backoff, and retry the request on
-    the next key when this one is rejected (401) or at Groq's daily limit (429 TPD/RPD)."""
-    limiter = GroqRateLimiter.get()
-    tried = 0
+def call_groq(
+    estimated_tokens: int, fn: Callable[[str], T], max_retries: int = 5, model: str = ""
+) -> T:
+    """reserve() budget and call fn(api_key). At a per-minute 429 the key rests until Groq's
+    "try again in" time and the call moves to the next key at once (no request is spent
+    waiting on a busy key); at a 401 or the daily limit the key leaves the rotation. A
+    passing 5xx is retried up to ``max_retries`` times on the next key."""
+    from counterfix.core.caller import _rate_limited, _server_error
+
+    limiter = GroqRateLimiter.get(model)
+    tried = server = 0
     while True:
         limiter.reserve(estimated_tokens)
         key = limiter.active_key()
         _usage.tokens = 0
         try:
-            out = call_with_backoff(lambda key=key: fn(key), max_retries=max_retries)
+            out = fn(key)
             limiter.record_actual(key, estimated_tokens, getattr(_usage, "tokens", 0))
             return out
         except Exception as e:
-            tried += 1
-            if tried > len(limiter._keys):
-                raise
             if is_auth_error(e):
-                if not limiter.mark_invalid(key):
+                tried += 1
+                if tried > len(limiter._keys) or not limiter.mark_invalid(key):
                     raise
             elif is_daily_limit_error(e):
+                tried += 1
+                if tried > len(limiter._keys):
+                    raise
                 limiter.mark_exhausted(key, retry_after_seconds(e))
+            elif _rate_limited(e):  # per minute: rest this key, go on with another
+                limiter.cool(key, retry_after_seconds(e) or 10.0, estimated_tokens)
+            elif _server_error(e) and server < max_retries:
+                server += 1
+                limiter.cool(key, 5.0 * server, estimated_tokens)
             else:
                 raise
 
@@ -392,8 +458,10 @@ class RotatingGroqCaller:
         try:  # make_client reads the key from the environment when it builds the client
             for key in GroqRateLimiter._load_key_list():
                 os.environ["GROQ_API_KEY"] = key
+                # retries=0: a 429 or 5xx comes straight back, so call_groq() moves to
+                # another key instead of this one re-sending after a wait
                 self._callers[key] = RateLimitedCaller(
-                    make_caller(spec, timeout=timeout), rpm_for(spec)
+                    make_caller(spec, timeout=timeout), rpm_for(spec), retries=0
                 )
         finally:
             if saved is None:
@@ -418,4 +486,20 @@ class RotatingGroqCaller:
                 report_usage((usage.prompt_tokens or 0) + (usage.completion_tokens or 0))
             return record
 
-        return call_groq(estimate, send)
+        return call_groq(estimate, send, model=self.model)
+
+
+def groq_configured() -> bool:
+    """A Groq key in .env: one in GROQ_API_KEY, or a list in GROQ_API_KEYS."""
+    return bool(os.environ.get("GROQ_API_KEY") or os.environ.get("GROQ_API_KEYS", "").strip())
+
+
+def make_rate_limited(spec: str, timeout: float | None = None) -> Any:
+    """A paced caller for every bench script; for groq: with keys in GROQ_API_KEYS, one that
+    rotates them (its name is still ``groq:MODEL``, so cached verdicts keep matching)."""
+    from counterfix.core.caller import RateLimitedCaller
+    from counterfix.core.presets import make_caller, rpm_for
+
+    if spec.startswith("groq:") and os.environ.get("GROQ_API_KEYS", "").strip():
+        return RotatingGroqCaller(spec.split(":", 1)[1], timeout=timeout)
+    return RateLimitedCaller(make_caller(spec, timeout=timeout), rpm_for(spec))

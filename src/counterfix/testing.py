@@ -33,6 +33,7 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
+from counterfix._internal.lines import read_text
 from counterfix.core.caller import ModelCaller
 from counterfix.core.diagnosis import Diagnosis
 from counterfix.core.record import CallRecord, Message
@@ -152,8 +153,11 @@ def test_prompt_case(
 
 
 def export_tests(rows: list[dict[str, Any]], out: Path) -> int:
-    """Write ``out`` (a pytest file) and its cases file. Returns the number of cases."""
+    """Write ``out`` (a pytest file) and its cases file. Returns the number of cases.
+    With no verified fix in ``rows`` nothing is written (an earlier export is kept)."""
     cases = [c for c in (case_from_fix(r) for r in rows) if c is not None]
+    if not cases:
+        return 0
     cases_path = out.with_suffix(".json")
     out.parent.mkdir(parents=True, exist_ok=True)
     cases_path.write_text(json.dumps(cases, indent=2, ensure_ascii=False) + "\n", "utf-8")
@@ -162,7 +166,7 @@ def export_tests(rows: list[dict[str, Any]], out: Path) -> int:
 
 
 def load_cases(path: str | Path) -> list[dict[str, Any]]:
-    cases: list[dict[str, Any]] = json.loads(Path(path).read_text(encoding="utf-8"))
+    cases: list[dict[str, Any]] = json.loads(read_text(path))
     return cases
 
 

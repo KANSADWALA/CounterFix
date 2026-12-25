@@ -83,6 +83,9 @@ class MetricSummary(BaseModel):
     not_scored: int = 0
     """Items the metric could not score (no reference, no TTFT...). Failed calls count as
     failed, not here; the mean is over scored items only."""
+    failed_calls: int = 0
+    """Items whose call failed (an error, a crash in your app): counted in ``failed`` but
+    not in ``n`` or the mean, which has no value for them."""
     threshold: float | None = None
     higher_is_better: bool = True
 
@@ -220,6 +223,7 @@ def summarize(name: str, results: Iterable[MetricResult]) -> MetricSummary:
         passed=sum(r.passed is True for r in rs),
         failed=sum(r.passed is False for r in rs),
         not_scored=sum(r.value is None and r.passed is not False for r in rs),
+        failed_calls=sum(r.value is None and r.passed is False for r in rs),
         threshold=first.threshold if first else None,
         higher_is_better=first.higher_is_better if first else True,
     )

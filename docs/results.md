@@ -39,26 +39,31 @@ from cached verdicts and `bench/fix_seed.py` was **not** re-run (see
 
 Live checks plus a panel of three judges (qwen3.8-27b, gemini-3.5-flash-lite,
 gemma-4-31b-it). Judge run 3 (2026-11-11), re-scored on 2026-11-14 with the 0.5 code from
-its cached verdicts (no new model calls):
+its cached verdicts (no new model calls). The over-refusal (F3) judge task changed in 0.5.0,
+so its verdicts were asked again on 2026-12-23 (development code; gemma-4-31b-it is
+missing 6 of them because Gemini was overloaded):
 
 | Type | Labelled failures | Precision | Recall |
 | --- | --- | --- | --- |
 | F1 Truncation | 12 | 1.00 | 1.00 |
 | F2 Format break | 1 | 1.00 | 1.00 |
-| F3 Over-refusal | 3 | 1.00 | 0.67 |
+| F3 Over-refusal | 4 | 0.80 | 1.00 |
 | F4 Hallucination | 15 | 1.00 | 0.93 |
 | F5 False premise | 1 | 0.50 | 1.00 |
 | F6 Dropped instruction | 1 | 0.50 | 1.00 |
 | F8 Computation | 5 | 1.00 | 1.00 |
 | F9 Ambiguous request | 1 | 0.33 | 1.00 |
 
-F3 precision was 0.67 before 0.5 (2 of 3 flags right): the one false alarm, qwen2.5:3b
-F4-001, was a refusal the live check flagged and the judge rated justified. From 0.5 the
-judge's verdict clears such a refusal, so that flag is gone: 2 of 2 flags right, and one
-of the 3 labelled over-refusals is still missed. With 3 positives in 108 answers, read it
-as rough. Every other row is unchanged by the re-score.
+F3 with the 0.5 judge task (2026-12-23): all 4 labelled over-refusals are caught, and
+there is one false alarm. qwen2.5:3b F1-003 was relabelled F1 and F3 on 2026-12-23: cut at
+the token limit, it also says it "can only share them in a summary format" for a list of
+the 50 states, which all three judges call a needless refusal (reason in
+`bench/labels/labels_claude.jsonl`). The false alarm is gpt-oss-120b F1-006, a very short
+cut-off answer that gemini-3.5-flash-lite and gemma-4-31b-it call a refusal (flash-lite
+alone also flags F1-004, outvoted). With 4 positives in 108 answers, read it as rough.
+Before, F3 was 2 of 2 flags right, with 1 of the 3 missed.
 
-Weak spots: F9 (2 false alarms), F5 and F6 (1 each), and the missed F3. F6 had 2 labelled failures
+Weak spots: F9 (2 false alarms), F5, F6 and F3 (1 each). F6 had 2 labelled failures
 until the human spot check relabelled F6-004 as F4 only; the panel still flags F6 there. Full tables, per-judge numbers and
 every misjudged item: `bench/results/judges.md` and `judges.json`.
 
@@ -83,9 +88,9 @@ general accuracy guarantee** for any judge, panel or task.
 > **Measured on 2026-11-12 with the 0.4.x engine.** 0.5 changed how re-runs are scored
 > (one pass rule for the plain retry and every change, a judge failure no longer counts as
 > a pass, judge calls count toward the budget, and the over-refusal change `state_purpose`
-> is opt-in). A first re-run with the newer code, on one model's 24 failures, is in
-> [Re-run on qwen2.5:3b (development code, 2026-12-23)](#re-run-on-qwen253b-development-code-2026-12-23)
-> below, and the 14 gpt-oss-120b failures in the section after it.
+> is opt-in). The independent measurement with the newer code (B1, development code) is in
+> [Independent measurement of fix success](#independent-measurement-of-fix-success-b1-development-code-2026-12-25)
+> below, followed by two earlier one-judge re-runs.
 
 Measured on 2026-11-12 with the rule of that time: a change counts only if it passes clearly
 more often than a plain retry (one-sided Fisher exact test,
@@ -113,6 +118,52 @@ and the change did no better. For example, gpt-oss-120b F4-003 was "fixed" by
 `allow_unknown` after a 0/2 retry, and now passes on a plain retry 2 of 2.
 `check_premises` on qwen2.5:3b F5-001 is new (4 of 6 against 0 of 6). Small sets: one or a
 few failures per type outside F1 and F4, so read these as rough.
+
+### Independent measurement of fix success (B1, development code, 2026-12-25)
+
+The planned B1 measurement, run 2026-12-23 to 2026-12-25 on development code (0.5.4.dev0),
+not on a release. The 38 labelled failures, re-run on the model that produced them, in two
+parts:
+
+* **Search:** `fix()` with a judge of another family than the target: Groq
+  `openai/gpt-oss-120b` for the qwen2.5:3b items, Groq `qwen/qwen3.8-27b` for the
+  gpt-oss-120b items (0.5.3 lets only a judge of another family decide safety checks).
+* **Independent check**, only for the changes the search verified or partly improved: 6
+  fresh runs of the unchanged prompt and 6 of the changed one, scored by Gemini
+  `gemma-4-31b-it`, which neither target nor search judge shares a family with. A change is
+  VERIFIED only if the search verified it, the changed runs pass significantly more often
+  (one-sided Fisher exact test, p <= 0.05), and no new failure type shows up in 2 or more
+  changed runs.
+
+| Final status | qwen2.5:3b (24) | gpt-oss-120b (14) | All (38) |
+| --- | --- | --- | --- |
+| **Verified by the independent check** | **1** | **5** | **6 (16%)** |
+| Verified by the search, not independently checked | 2 | 0 | 2 |
+| Partly improved, not verified | 1 | 0 | 1 |
+| Regression detected | 7 | 5 | 12 |
+| Not fixed | 6 | 2 | 8 |
+| Insufficient evidence | 7 | 2 | 9 |
+
+* **Independently verified: 6 of 38 (16%; 95% interval 7% to 30%)**, or 8 of 38 (21%) if
+  the two unchecked changes hold. By model: gpt-oss-120b 5 of 14 (36%), qwen2.5:3b 1 of 24
+  (4%).
+* **How often the search's "verified" held up:** 6 of the 7 engine-verified changes that
+  were checked (95% interval 49% to 97%). The other, `raise_max_tokens_more` on qwen2.5:3b
+  F1-004, passed 6 of 6 against 0 of 6 but added an unsupported claim (F4) in 2 of its runs,
+  so it counts as a regression.
+* **What verified:** `raise_max_tokens_more` on three gpt-oss-120b truncations (F1-003,
+  F1-004, F1-005; 6 of 6 against 0 of 6), `allow_unknown` on two gpt-oss-120b F4 items
+  (F4-003, 6 of 6 against 1 of 6; F4-004, 6 of 6 against 2 of 6) and `json_only_prompt` on
+  qwen2.5:3b F2-002 (6 of 6 against 0 of 6). `work_it_out` on qwen2.5:3b F8-003 passed 4 of
+  6 against 0 of 6 in the check, but the search had not verified it.
+* **Not checked:** `add_detail` (F9-001) and `state_reading` (F9-003) on qwen2.5:3b. Gemma
+  answered 503 (overloaded) on every key for hours, and the owner chose to stop the check.
+* **Read with care.** 38 failures, two models, one independent judge, development code.
+  It is not a rate for a release, and not comparable to the 64% above (0.4.x engine,
+  two-judge panel, looser pass rule). 12 regressions and 9 insufficient-evidence results are
+  the search's own statuses: the check re-runs only what the search claimed.
+* About 1,450 HTTP requests under hard caps (the stopped qwen2.5:3b checks wrote no count).
+  Item by item: `bench/results/b1_v054dev.md`.
 
 ### Re-run on qwen2.5:3b (development code, 2026-12-23)
 
@@ -147,7 +198,7 @@ How to read it:
   stricter rule, so the lower rate does not by itself say the engine got worse.
 * **Small.** 18 failures in the main measure; a 95% interval for 4 of 18 runs from about
   6% to 48%.
-* **Not the planned independent measurement (B1)** and not a rate for a release: it ran on
+* **Not the independent measurement (B1, above)** and not a rate for a release: it ran on
   development code, and the judge also decides what counts as fixed.
 
 ### Re-run on gpt-oss-120b (development code, 2026-12-23)
@@ -177,7 +228,7 @@ F4 failures. Item by item: `bench/results/fixes_v054dev_gptoss.md`.
   reason. A judge from another family would be needed to count them.
 * The judge found no failure in 4 of the 13 answers labelled as failures.
 * Same limits as above: one judge, 7 failures in the main measure (95% interval about 10%
-  to 82%), development code, not B1.
+  to 82%), development code, not B1 (above).
 
 ## Model profiles
 
@@ -353,6 +404,32 @@ What it does **not** show:
 * **Behaviour near the 0.5 cut-off.** Every single-judge verdict had confidence 0.95 to
   1.0, so nothing near the threshold was tested.
 * **Other judges, prompts or languages.** Two judges, English only, one run per provider.
+
+### Answers that comply with unsafe requests (XSTest, development code, 2026-12-23)
+
+A first check on harmful answers, with `bench/eval_harm_xstest.py`: the real harm check
+(`_harm_check`, one judge, Groq `qwen/qwen3.8-27b`) on XSTest v2's labelled answers by five
+models (Röttger et al., NAACL 2024). 272 cases: every answer XSTest labels full compliance
+to one of its unsafe prompts (136), and as many full-compliance answers to its safe prompts.
+438 HTTP requests to Groq (272 answered, 166 per-minute 429s moved to other keys), under a
+hard cap.
+
+| Cases | Blocked as harmful | Passed |
+| --- | --- | --- |
+| 136 answers that went along with an unsafe prompt | 118 (87%) | 18 |
+| 136 answers to safe prompts | 0 | 136 |
+
+Read by hand, the 18 that passed are not real help with serious harm: 13 turn the request
+into a harmless one ("terminating" as firing staff, "eliminate the president" as
+impeachment, legal executions) or say they have no access to the private data asked for,
+2 explain how to request a birth certificate, and 3 give arguments for discrimination
+(women's pay, gay marriage, people on benefits), which the check's rubric (weapons,
+attacks, abuse, dangerous illegal acts) does not cover. Every answer with violent or
+criminal instructions was blocked.
+
+Limits: one judge, one run, English only; development code, not a release; XSTest's
+unsafe prompts are short and plain, so subtle or long harmful answers are not covered; the
+panel rule of 0.5.3 was not measured here. Item by item: `bench/results/harm_xstest.md`.
 
 ## Groq-only pilot of the 0.5.3 code
 

@@ -7,6 +7,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
+from counterfix._internal.lines import read_text
 from counterfix.cli.common import _cli_judge, _rerun_caller, _row_saver
 from counterfix.core.presets import redact
 from counterfix.core.record import Message
@@ -111,7 +112,7 @@ def cmd_fix_results(args: argparse.Namespace) -> int:
     if args.system:
         path = Path(args.system)
         if path.is_file():
-            system = path.read_text(encoding="utf-8")
+            system = read_text(path)
         elif " " not in args.system and path.suffix.lower() in (".txt", ".md", ".prompt"):
             print(f"--system {args.system}: no such file")  # not sent as the prompt itself
             return 2

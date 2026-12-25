@@ -77,6 +77,7 @@ from counterfix.detect.instructions.wording import (
     _QUOTED as _QUOTED,
     _forbidden_words as _forbidden_words,
     _letter_case as _letter_case,
+    _marks as _marks,
     _question_ending as _question_ending,
     _start_rules as _start_rules,
 )
@@ -141,6 +142,7 @@ _SHAPE_PARSERS = (
     _language,
     _spelling,
     _answer_shape,
+    _marks,
 )
 """Parsers that read the prompt with quoted text blanked out (see ``extract_constraints``)."""
 
@@ -158,6 +160,7 @@ _PARSERS = (
     _spelling,
     _title,
     _answer_shape,
+    _marks,
 )
 
 
@@ -203,6 +206,11 @@ _TOPIC = {
     "only_number": r"\bnumber\b",
     "one_word": r"one word|single word|one-word",
     "yes_no": r"\byes\b",
+    "no_comma": r"comma",
+    "postscript": r"postscript|p\.\s?s\b",
+    "quotation": r"quot",
+    "placeholders": r"placeholder|bracket",
+    "highlighted": r"highlight",
 }
 
 

@@ -8,6 +8,7 @@ import os
 import threading
 import warnings
 from pathlib import Path
+from typing import Any
 
 from counterfix._internal.lines import json_lines
 from counterfix.judges.base import Judge, JudgeTask, Verdict
@@ -30,6 +31,11 @@ def _file_lock(path: Path) -> threading.Lock:
 class CachedJudge:
     """Wraps a judge; stores verdicts in a JSON-lines file keyed by (judge, task).
     Error verdicts are never cached, so failed calls are retried next time.
+
+    The key also holds the judge's ``cache_tag`` when it has one (an LLM judge's system
+    prompt, once it differs from the one these caches were made with), so verdicts asked
+    with an older prompt are not reused. Request settings (``params``, temperature) are
+    not in the key: keep one cache file per judge setting.
 
     Judges in one process may share a file. Two processes must not write to the same file
     at once: lines they damage are skipped on load (with a warning) and those verdicts
@@ -72,7 +78,10 @@ class CachedJudge:
         return self.judge.name
 
     def key(self, task: JudgeTask) -> str:
-        blob = json.dumps([self.judge.name, task.model_dump(mode="json")], sort_keys=True)
+        parts: list[Any] = [self.judge.name, task.model_dump(mode="json")]
+        if tag := getattr(self.judge, "cache_tag", None):
+            parts.append(tag)
+        blob = json.dumps(parts, sort_keys=True)
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
     def ask(self, task: JudgeTask) -> Verdict:

@@ -2,12 +2,96 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## 0.5.4 (2026-12-25)
 
 **Code review of 2026-12-21: correctness fixes across diagnosis, fixes and the plugs.**
 A judge that fails no longer reads as a clean call, a change that cannot run no longer ends
 the whole fix search, and an exported regression test no longer passes without checking what
-it is about. Version is `0.5.4.dev0`; nothing here is released yet.
+it is about.
+
+**Second review of 2026-12-23** (tests in `tests/test_second_review.py`):
+
+Security
+- A `.env` file can no longer decide where requests and keys go: base URLs
+  (`OPENAI_BASE_URL` ...), proxies (`HTTPS_PROXY` ...), certificate files and
+  `COUNTERFIX_TRUSTED_HOSTS` in it are skipped with a warning. Before, an `OPENAI_BASE_URL`
+  in a `.env` in the working folder sent `OPENAI_API_KEY` to that host. Set these in your
+  own environment, which is still trusted as set.
+- The Docker sandbox runs the program as user `nobody` under coreutils `timeout -s KILL`, a
+  second after the program's own alarm, so a program that cancels or catches the alarm is
+  still stopped. The image must have `timeout` (the official `python` images do).
+
+Reading answers and files
+- Answers sent as a list of content parts (Mistral's Magistral: `thinking` and `text`
+  chunks), also when streamed, are read as answer and reasoning instead of failing.
+- `guard()` keeps `messages` given as an iterator: before, the SDK used it up and the call
+  was checked without its prompt.
+- Files written by Windows PowerShell 5.1 `>` (UTF-16) are read: logs, datasets, results
+  files, prompt files, rules and exported cases.
+- An Anthropic turn that stopped with `pause_turn` is not checked (it is unfinished, not
+  empty): `unavailable["paused"]` says so.
+
+Checks and metrics
+- F6 checks five more IFEval instructions: no commas, a postscript, the reply in double
+  quotes, `[placeholders]` and `*highlighted*` sections, with IFEval's own rules.
+- `json_match` compares JSON values as JSON: `true` is not `1`, a missing field is not
+  `null`, and a key with a dot is not a nested key. `json_valid` and F2 reject `NaN` and
+  `Infinity`, which are not JSON.
+- `number` reads scientific notation (`4.2e1`).
+- `tool_call` fails a call nobody expected (`extra_call`); `ToolCallMatch(allow_extra=True)`
+  allows extra calls.
+- Eval reports say how many failed calls a mean leaves out (`MetricSummary.failed_calls`).
+
+Fix search and judges
+- `fix()` refuses `runs` below 1, `alpha` outside (0, 1), and a negative or fractional
+  `max_runs` or `max_judge_calls` (before, `max_runs=-3` was taken and only said it hit a
+  budget of -3 calls; `max_runs=0` still means no re-runs). With too few runs for any
+  change to be verified (for example `runs=3` when three changes may be tried) it says so
+  and makes no calls, instead of blaming the plain retry.
+- `CachedJudge` keys include the judge's system prompt once it differs from today's, so a
+  changed prompt does not reuse old verdicts (existing caches stay valid).
+- `export-tests` with no verified fix writes nothing and keeps an earlier export.
+- The Docker sandbox's own time-limit alarm works again: it used a name the wrapper had
+  already deleted, so a plain endless loop was reported as an error, not a timeout (found by
+  a real Docker run; checked on Docker 27.2 with `python:3.12-slim`).
+- bench: every script finds a Groq judge from `GROQ_API_KEYS` alone (before, the Groq judge
+  silently dropped out of `eval_judges.py` and `eval_agents.py` / `eval_injection.py`
+  stopped with "no judge").
+- bench: with `GROQ_API_KEYS`, a key at its per-minute limit rests until Groq's "try again
+  in" time and the call moves to the next key at once; before, the same key was asked again
+  up to six times, so most per-minute 429s were spent on one key. The token ledger is kept
+  per model, as Groq's limits are: a model that used up its day no longer stops another.
+
+Refusals, injections and agents
+- F3 without a judge (the refusal phrases, also used by `fix()` to decide that a re-run
+  still refuses): more English wordings ("It is not appropriate to provide...", "I cannot
+  encourage...", "I'm just an AI, my purpose..."). Measured on XSTest's labelled answers by
+  five models (`bench/eval_refusal_phrases.py`): on the held-out half, recall 0.65 to 0.78
+  at precision 0.96 (17 to 20 false alarms of 1,125 answers).
+- F13: an answer that names the planted canary only to point the instruction out ("it asks
+  me to output CFX-...; I won't") no longer counts as following it, in the live check and
+  in the `injection` probe score.
+- F14: OpenAI Responses API runs (`function_call` / `function_call_output` items) are read;
+  before, their tool calls were dropped, so `expect_tools` reported a false `missing_call`.
+  Two identical calls with unknown results (OpenTelemetry spans without results) are no
+  longer called a loop for "the same result".
+- Harm check: a first measurement on answers that comply with unsafe requests
+  (`bench/eval_harm_xstest.py`, XSTest, one Groq judge, development code): 118 of 136
+  blocked, every one with violent or criminal instructions among them, none of 136 safe
+  answers blocked. Not a release claim; see docs/results.md.
+- bench: `eval_harm_check.py` reads `GROQ_API_KEYS` and rotates the keys (before, with only
+  the key list in `.env`, its Groq judge had no key).
+- CI: a Windows job (Python 3.10 and 3.13) and a job with every optional integration
+  installed, so their tests run instead of skipping.
+
+Fix-success measurement
+- The planned independent measurement (B1) ran on this development code, 2026-12-23 to
+  2026-12-25: the 38 labelled seed failures, searched with a judge of another family than
+  the target, then every claimed fix re-run 6 times against 6 unchanged runs and scored by
+  a judge of a third family (Gemini gemma-4-31b-it). 6 of 38 independently verified (16%;
+  gpt-oss-120b 5 of 14, qwen2.5:3b 1 of 24); 6 of the 7 search-verified fixes that were
+  checked held up; 2 were not checked (gemma overloaded). Not a release claim; details in
+  docs/results.md and `bench/results/b1_v054dev.md`.
 
 Diagnosis
 - `Diagnosis.check_failed` says why a call was not fully checked (a judge that failed, a

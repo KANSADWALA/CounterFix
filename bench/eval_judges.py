@@ -26,18 +26,16 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from bench._groq_keys import groq_configured, make_rate_limited  # noqa: E402
 from bench.label import LABELS, load_labels  # noqa: E402
 from bench.seed import load_seed  # noqa: E402
 from counterfix import CallRecord, Config, FailureType, Message, run_detectors  # noqa: E402
-from counterfix.core.caller import RateLimitedCaller  # noqa: E402
 from counterfix.core.detector import Detector  # noqa: E402
 from counterfix.core.presets import (  # noqa: E402
     JUDGE_MODELS,
     judge_params,
     load_env_file,
-    make_caller,
     parse_spec,
-    rpm_for,
     supports_json_mode,
 )
 from counterfix.detect import default_detectors, judge_detectors  # noqa: E402
@@ -86,7 +84,7 @@ def default_judges() -> list[str]:
     import os
 
     judges = []
-    if os.environ.get("GROQ_API_KEY"):
+    if groq_configured():
         judges.append(f"groq:{JUDGE_MODELS['groq']}")
     if os.environ.get("GEMINI_API_KEY"):
         judges += [f"gemini:{JUDGE_MODELS['gemini']}", "gemini:gemma-4-31b-it"]
@@ -257,7 +255,7 @@ def main() -> None:
 
             judges["typesafe:jev"] = CachedJudge(JevJudge(), CACHE)
             continue
-        caller = RateLimitedCaller(make_caller(spec), rpm_for(spec))
+        caller = make_rate_limited(spec)
         judge = LLMJudge(caller, params=judge_params(spec), json_mode=supports_json_mode(spec))
         judges[spec] = CachedJudge(judge, CACHE)
     setups: dict[str, list[Detector]] = {"live checks (no LLM)": default_detectors()}

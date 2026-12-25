@@ -33,14 +33,12 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from bench._groq_keys import make_rate_limited  # noqa: E402
 from bench.eval_judges import CACHE, _NamedOnly, default_judges  # noqa: E402
 from counterfix import Config, run_detectors  # noqa: E402
-from counterfix.core.caller import RateLimitedCaller  # noqa: E402
 from counterfix.core.presets import (  # noqa: E402
     judge_params,
     load_env_file,
-    make_caller,
-    rpm_for,
     supports_json_mode,
 )
 from counterfix.detect import ContextUseCheck, RetrievalLabelCheck  # noqa: E402
@@ -268,7 +266,7 @@ def main() -> None:
         if args.offline:
             judges[spec] = CachedJudge(_NamedOnly(spec), CACHE, offline=True)
             continue
-        caller = RateLimitedCaller(make_caller(spec), rpm_for(spec))
+        caller = make_rate_limited(spec)
         llm = LLMJudge(caller, params=judge_params(spec), json_mode=supports_json_mode(spec))
         judges[spec] = CachedJudge(llm, CACHE)
     lines = [

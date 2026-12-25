@@ -177,7 +177,7 @@ def test_legend_lists_every_code() -> None:
 
 
 def test_default_judges_follow_available_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ("GROQ_API_KEY", "GEMINI_API_KEY", "TYPESAFE_API_KEY"):
+    for key in ("GROQ_API_KEY", "GROQ_API_KEYS", "GEMINI_API_KEY", "TYPESAFE_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     assert eval_judges.default_judges() == []
     monkeypatch.setenv("GEMINI_API_KEY", "x")

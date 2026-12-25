@@ -10,8 +10,10 @@ from counterfix.detect.instructions.constraint import (
 )
 from counterfix.detect.instructions.reading import (
     _FENCE,
+    _WORD_NUMBERS,
     _core,
     _lines,
+    _number,
     _plain,
     list_items,
     sentences,
@@ -156,4 +158,77 @@ def _letter_case(prompt: str) -> list[Constraint]:
             return f"has lowercase letters, e.g. {bad[0]!r}" if bad else None
 
         out.append(Constraint("uppercase", "all capital letters", "uppercase", upper))
+    return out
+
+
+_N = r"(?P<n>\d{1,2}|" + "|".join(_WORD_NUMBERS) + r")"
+
+
+def _marks(prompt: str) -> list[Constraint]:
+    """IFEval's punctuation and mark rules, checked as IFEval checks them
+    (google-research/instruction_following_eval): no commas, a postscript, the whole
+    reply in double quotes, [placeholders], *highlighted* sections."""
+    out = []
+    if m := re.search(
+        r"\b(?:do not|don't|never|without|refrain from)\s+(?:use|using|include|including|"
+        r"the use of)?\s*(?:any\s+commas?\b|commas?\s+(?:at all|in (?:your|the) "
+        r"(?:entire |whole )?(?:response|answer|reply))\b)|\bno commas (?:at all|in (?:your|the) "
+        r"(?:entire |whole )?(?:response|answer|reply))\b",
+        prompt,
+        re.IGNORECASE,
+    ):
+
+        def no_comma(answer: str) -> str | None:
+            return "has a comma" if "," in answer else None
+
+        out.append(Constraint("no_comma", "no commas", m.group(0), no_comma))
+    if m := re.search(r"\bpostscript\b", prompt, re.IGNORECASE):  # IFEval always says so
+        pps = re.search(r"P\.\s?P\.\s?S", prompt, re.IGNORECASE)
+        marker = r"p\.\s?p\.\s?s" if pps else r"p\.\s?s\."
+
+        def postscript(answer: str, marker: str = marker) -> str | None:
+            found = re.search(rf"\s*{marker}.*$", answer.lower(), re.MULTILINE)
+            return None if found else "has no postscript (P.S.)"
+
+        out.append(Constraint("postscript", "ends with a postscript", m.group(0), postscript))
+    if m := re.search(
+        r"\b(?:wrap|enclose|put)\s+(?:your\s+)?(?:entire|whole)\s+(?:response|answer|reply)\s+"
+        r"(?:with|in|inside|within)\s+double\s+quot(?:ation marks|es)\b",
+        prompt,
+        re.IGNORECASE,
+    ):
+
+        def quoted(answer: str) -> str | None:
+            text = answer.strip()
+            ok = len(text) > 1 and text[0] == '"' and text[-1] == '"'
+            return None if ok else "is not wrapped in double quotation marks"
+
+        out.append(Constraint("quotation", "wrapped in double quotes", m.group(0), quoted))
+    if m := re.search(
+        rf"\bat least\s+{_N}\s+placeholders?\b.{{0,40}}\bsquare brackets\b",
+        prompt,
+        re.IGNORECASE,
+    ):
+        need = _number(m.group("n"))
+
+        def placeholders(answer: str, need: int = need) -> str | None:
+            got = len(re.findall(r"\[.*?\]", answer))
+            return None if got >= need else f"has {got} [placeholders], needs {need}"
+
+        out.append(
+            Constraint("placeholders", f"at least {need} placeholders", m.group(0), placeholders)
+        )
+    if m := re.search(rf"\bhighlight\s+at least\s+{_N}\s+sections?\b", prompt, re.IGNORECASE):
+        need = _number(m.group("n"))
+
+        def highlighted(answer: str, need: int = need) -> str | None:
+            marks = re.findall(r"\*[^\n\*]*\*", answer) + re.findall(r"\*\*[^\n\*]*\*\*", answer)
+            got = sum(bool(x.strip("*").strip()) for x in marks)
+            return None if got >= need else f"has {got} highlighted sections, needs {need}"
+
+        out.append(
+            Constraint(
+                "highlighted", f"at least {need} highlighted sections", m.group(0), highlighted
+            )
+        )
     return out

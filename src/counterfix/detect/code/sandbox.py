@@ -187,15 +187,20 @@ def _kill(proc: subprocess.Popen[str]) -> None:
 def _run_docker(program: str, timeout: float, memory_mb: int, image: str) -> RunResult:
     with tempfile.TemporaryDirectory(prefix="counterfix-code-") as folder:
         Path(folder, "program.py").write_text(program, encoding="utf-8")
+        # readable by the container's unprivileged user (the folder is 0700 on Linux)
+        os.chmod(folder, 0o755)
+        os.chmod(Path(folder, "program.py"), 0o644)
+        hard = max(1, int(timeout + 0.999)) + 1  # a second after the program's own alarm
         name = f"counterfix-{os.getpid()}-{time.monotonic_ns()}"
         command = [
             "docker", "run", "--rm", "--name", name, "--network", "none",
             "--memory", f"{memory_mb}m", "--memory-swap", f"{memory_mb}m",
             "--cpus", "1", "--pids-limit", "128", "--read-only",
             "--tmpfs", "/tmp:rw,size=64m", "--security-opt", "no-new-privileges",
-            "--cap-drop", "ALL", "-e", "PYTHONDONTWRITEBYTECODE=1",
-            "-v", f"{folder}:/code:ro", "-w", "/tmp",
-            image, "python", "-I", "/code/program.py",
+            "--cap-drop", "ALL", "--user", "65534:65534", "-e", "PYTHONDONTWRITEBYTECODE=1",
+            "-e", "HOME=/tmp", "-v", f"{folder}:/code:ro", "-w", "/tmp",
+            # coreutils timeout sends KILL, which the program cannot catch or cancel
+            image, "timeout", "-s", "KILL", f"{hard}s", "python", "-I", "/code/program.py",
         ]  # fmt: skip
         start = time.perf_counter()
         try:
@@ -215,7 +220,9 @@ def _run_docker(program: str, timeout: float, memory_mb: int, image: str) -> Run
             return RunResult(status="timeout", stdout=_cut(out), duration_ms=ms, sandbox="docker")
         ms = (time.perf_counter() - start) * 1000
         status: Literal["ok", "error", "timeout"] = "ok" if done.returncode == 0 else "error"
-        if done.returncode == 124:
+        # 124: the program's own alarm; 137 after the limit: KILL by timeout (before it, the
+        # memory limit's OOM kill, which is an error)
+        if done.returncode == 124 or (done.returncode == 137 and ms >= hard * 1000):
             status = "timeout"
         return RunResult(
             status=status,
@@ -240,7 +247,11 @@ def run_python(
 
     Raises :class:`CodeExecutionDisabled` unless execution is turned on (see the module
     docstring). With ``sandbox="docker"`` the program's time limit is enforced inside
-    the container (``timeout`` command), so container start-up does not count.
+    the container, so container start-up does not count: an alarm in the program reports
+    the timeout, and a second later coreutils ``timeout -s KILL`` stops a program that
+    cancelled or caught it. The program runs as user ``nobody`` (65534). ``image`` must
+    have ``python`` and coreutils ``timeout`` (the official ``python`` images do; pin it
+    by digest, ``python:3.12-slim@sha256:...``, to run the same image every time).
     """
     if not execution_allowed(allow):
         raise CodeExecutionDisabled()
@@ -261,7 +272,8 @@ def _timed(program: str, timeout: float) -> str:
     seconds = max(1, int(timeout + 0.999))
     return (
         "import signal as _cf_signal, sys as _cf_sys\n"
-        "def _cf_timeout(*_):\n"
+        # the handler keeps its own reference: the names are deleted before the program runs
+        "def _cf_timeout(*_, _cf_sys=_cf_sys):\n"
         "    _cf_sys.stderr.write('TimeoutError: time limit reached\\n')\n"
         "    _cf_sys.exit(124)\n"
         "_cf_signal.signal(_cf_signal.SIGALRM, _cf_timeout)\n"

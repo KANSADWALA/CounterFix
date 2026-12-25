@@ -310,6 +310,15 @@ def fix(
     from counterfix.diagnose import diagnose
     from counterfix.judges.auto import NoJudgeError, judge_relation, resolve_judge
 
+    if isinstance(runs, bool) or not isinstance(runs, int) or runs < 1:
+        raise ValueError(f"runs must be a whole number of at least 1, not {runs!r}")
+    if not 0 < alpha < 1:
+        raise ValueError(f"alpha must be between 0 and 1, not {alpha!r}")
+    for what, value in (("max_runs", max_runs), ("max_judge_calls", max_judge_calls)):
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 0
+        ):
+            raise ValueError(f"{what} must be a whole number of at least 0, not {value!r}")
     record, client = _target(target)
     if check is not None:
         try:
@@ -605,6 +614,13 @@ def fix(
         return result
     at = level(alpha, tests)
     result.level = at
+    if not beatable(0, runs, runs, at):  # even all-pass against an all-fail retry cannot win
+        result.stopped = (
+            f"no change can be verified with runs={runs}: even passing {runs} of {runs} "
+            f"against a plain retry that never passes is not clear enough at level {at:.3g}; "
+            "use more runs (6, the default, is enough)"
+        )
+        return result
     base = [0, runs if not check_retry else 0]  # plain retry: passed, observed
     retry_unchecked: list[str] = []  # why a plain-retry run could not be fully checked
 

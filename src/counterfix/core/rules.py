@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from counterfix._internal.lines import read_text
 from counterfix.core.types import FailureType
 
 DEFAULTS_FOR_MISSING: dict[str, float] = {"max_tokens": 1024}
@@ -122,7 +123,7 @@ class RuleStore:
 
     @classmethod
     def load(cls, path: str | Path, *, builtins: bool = True) -> RuleStore:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(read_text(path))
         return cls([FixRule.model_validate(item) for item in data], builtins=builtins)
 
     def __len__(self) -> int:

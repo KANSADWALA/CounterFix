@@ -140,7 +140,22 @@ def from_messages(
     calls: list[ToolCall] = []
     by_id: dict[str, ToolCall] = {}
     turns, final, first_user = 0, None, None
+    prev_call = False
     for m in messages:
+        kind = _get(m, "type")
+        if kind == "function_call":  # Responses API items; back-to-back calls are one turn
+            turns += 0 if prev_call else 1
+            item = ToolCall(name=str(_get(m, "name")), arguments=_get(m, "arguments"),
+                            id=_get(m, "call_id") or _get(m, "id"), step=turns - 1)  # fmt: skip
+            calls.append(item)
+            by_id[str(item.id)] = item
+            final, prev_call = None, True
+            continue
+        prev_call = False
+        if kind == "function_call_output":
+            if (done := by_id.get(str(_get(m, "call_id")))) is not None:
+                done.result = _text(_get(m, "output"))
+            continue
         role = _role(m)
         content = _get(m, "content")
         if role == "user":
@@ -338,7 +353,12 @@ def problems(
             why = f"called {c.name} with the same arguments {counts[c.key]} times"
             found.append(_issue("loop", why, tool=c.name, step=c.step))
     for a, b in zip(traj.calls, traj.calls[1:], strict=False):
-        if a.key == b.key and a.result == b.result and a.key not in flagged:
+        if (
+            a.key == b.key
+            and a.result is not None
+            and a.result == b.result
+            and a.key not in flagged
+        ):
             flagged.add(a.key)
             why = f"repeated {a.name} with the same arguments and got the same result"
             found.append(_issue("loop", why, tool=a.name, step=b.step))
