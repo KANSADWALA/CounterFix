@@ -25,7 +25,7 @@ lint-imports      # the package layers (see [tool.importlinter] in pyproject.tom
 pytest
 ```
 
-CI runs the same four on Python 3.10 to 3.14, plus a strict docs build
+CI runs the same four on Python 3.10 to 3.14, the tests on Windows and with every integration, plus a strict docs build
 (`pip install -e ".[docs]"`, then `mkdocs build --strict`).
 
 - **Add a test** for every bug fix or new check. A check that flags something should also

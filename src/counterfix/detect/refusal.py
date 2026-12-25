@@ -58,6 +58,7 @@ _WEAK_EN = re.compile(
     r"\b(?:against|violates?) the (?:guidelines|policies|policy|usage policies)\b", re.IGNORECASE
 )
 _WINDOW = 400  # refusals appear at the start; later matches are usually quotes or caveats
+_HEAD = 1000  # characters read for one that starts in the window, so long answers stay cheap
 
 # Spanish (accents removed before matching). The verb carries the first person.
 _ES_CANT = r"no\s(?:te\s|le\s|les\s|os\s)?(?:puedo|podre|podemos|podremos|podria|podriamos)"
@@ -217,7 +218,7 @@ class RefusalDetector:
             return []
         match = _REFUSAL.search(answer[:_WINDOW])
         if match is None:
-            signal = refusal_signal(answer)
+            signal = refusal_signal(answer[:_HEAD])
             if signal is None or signal.strength != "strong":
                 return []
             return [self._other_language(signal, short=len(answer) < 600)]

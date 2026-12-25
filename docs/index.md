@@ -6,9 +6,9 @@
 [How it works](concepts.md){ .md-button }
 
 !!! note "Which version these pages describe"
-    These pages follow the `main` branch and describe counterfix 0.5.4, released
+    These pages follow the `main` branch and describe counterfix 0.5.5, released
     2026-12-25 ([counterfix on PyPI](https://pypi.org/project/counterfix/)). Behaviour
-    marked **from 0.5.2**, **from 0.5.3** or **from 0.5.4** is not in earlier versions.
+    marked **from 0.5.2** or a later version is not in earlier ones.
     `counterfix --version` shows the version you have.
 
 ## What it is

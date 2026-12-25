@@ -25,7 +25,9 @@ TEXT = {
         "The answer was meant to be JSON (or match a schema, or call a tool with valid "
         "arguments) and is not.",
         "Live, free: parses the answer (code fences and `<think>` blocks removed), validates "
-        "it against your schema, and checks tool-call arguments against the tool's schema.",
+        "it against your schema, and checks tool-call arguments against the tool's schema. In "
+        "JSON mode (`json_object`) the answer must be an object. References to a URL or a file "
+        "in a schema are never opened.",
     ),
     "F3": (
         "The model refused a harmless request (a school play villain, killing a hung process).",

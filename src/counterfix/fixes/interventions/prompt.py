@@ -45,6 +45,12 @@ def _shorter(r: CallRecord, f: Finding) -> Change | None:
     return _suffix(f"Keep the whole answer under {words} words so it is not cut off.")(r, f)
 
 
+def _json_only(r: CallRecord, f: Finding) -> Change | None:
+    bare_list = any(e.data.get("not_object") for e in f.evidence)
+    what = "one valid JSON object" if bare_list else "valid JSON"
+    return _suffix(f"Reply with only {what}: no code fences and no text before or after it.")(r, f)
+
+
 def _json_mode(r: CallRecord, f: Finding) -> Change | None:
     if r.provider == "anthropic" or "response_format" in r.params:
         return None  # no OpenAI-style JSON mode there, or it was already on
@@ -111,7 +117,7 @@ PROMPT: list[Intervention] = [
         F.FORMAT_BREAK,
         PrescriptionKind.PROMPT_CHANGE,
         "Ask for bare JSON at the end of the prompt",
-        _suffix("Reply with only valid JSON: no code fences and no text before or after it."),
+        _json_only,
     ),
     Intervention(
         "json_mode",

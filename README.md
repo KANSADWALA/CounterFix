@@ -76,7 +76,7 @@ counterfix fix results.json        # changes tested against an unchanged retry
   README. Which integrations were tested live and which offline only is stated in the
   next item; planned work is marked as planned. The full test suite runs offline (real SDKs
   against fake servers, or a library's mock mode) and passes in CI on Python 3.10 to 3.14
-  and locally on Windows and Linux. As a 0.x release under semantic versioning, APIs may
+  on Linux, on Windows (3.10 and 3.13) and with every optional integration installed. As a 0.x release under semantic versioning, APIs may
   still change between minor versions (see the
   [CHANGELOG](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md)).
 - **Tested live with the 0.5 code (before 0.5.3):** Groq (target, judge, and through the
@@ -102,6 +102,9 @@ counterfix fix results.json        # changes tested against an unchanged retry
   a judge-budget-limited `fix()` stopped unverified. No VERIFIED fix and no panel were
   tested live, and the stricter panel rule has not been measured (it may block more
   appropriate answers). [Measured results](https://kansadwala.github.io/CounterFix/results/#groq-only-pilot-of-the-053-code)
+- **Security (0.5.5):** a JSON schema in a checked call can no longer make counterfix open a
+  URL or a local file. Upgrade if you check calls whose schemas come from other people.
+  [SECURITY.md](https://github.com/KANSADWALA/CounterFix/blob/main/SECURITY.md)
 - **Detection accuracy:** measured on small labelled sets written for counterfix (for
   example 108 answers for the judged checks F3 to F9); read the numbers as rough.
 - **Over-refusal harm check:** passed all 15 appropriate answers it was measured on, but

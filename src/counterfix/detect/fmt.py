@@ -6,9 +6,9 @@ import json
 import re
 from typing import Any
 
-import jsonschema
 from json_repair import repair_json
 
+from counterfix._internal.schema import SchemaRefError, schema_errors
 from counterfix._internal.text import strict_json
 from counterfix.core.config import Config
 from counterfix.core.detector import SkipCheck
@@ -98,6 +98,7 @@ def asks_for_json(text: str) -> bool:
 
 
 SCHEMA_METADATA_KEY = "expected_schema"
+_JSON_OBJECT_MODE = "response_format json_object"
 
 
 def expected_format(record: CallRecord) -> tuple[bool, dict[str, Any] | None, str]:
@@ -113,7 +114,7 @@ def expected_format(record: CallRecord) -> tuple[bool, dict[str, Any] | None, st
             inner = spec.get("schema") if isinstance(spec, dict) else None
             return True, inner if isinstance(inner, dict) else None, "response_format json_schema"
         if kind == "json_object":
-            return True, None, "response_format json_object"
+            return True, None, _JSON_OBJECT_MODE
     text = f"{record.system_text}\n{record.prompt_text}"
     if asks_for_json(text):
         return True, None, "the prompt asks for JSON"
@@ -188,10 +189,26 @@ class FormatDetector:
                     detector=self.name, detail="valid JSON, but wrapped in a markdown code fence"
                 )
             )
-        if schema is not None:
-            errors = sorted(
-                jsonschema.Draft202012Validator(schema).iter_errors(value), key=lambda e: e.path
+        if source == _JSON_OBJECT_MODE and not isinstance(value, dict):
+            kind = "a list" if isinstance(value, list) else "a single value"
+            evidence.append(
+                Evidence(
+                    detector=self.name,
+                    detail=f"expected a JSON object ({source}) but the answer is {kind}",
+                    data={"not_object": True},
+                )
             )
+            return Finding(
+                failure_type=FailureType.FORMAT_BREAK,
+                confidence=0.9,
+                evidence=evidence,
+                prescription=Prescription(
+                    kind=PrescriptionKind.PROMPT_CHANGE,
+                    description="Ask for one JSON object and name its fields in the prompt",
+                ),
+            )
+        if schema is not None:
+            errors = sorted(schema_errors(schema, value), key=lambda e: e.path)
             if errors:
                 first = errors[0]
                 where = "/".join(str(p) for p in first.absolute_path) or "(root)"
@@ -237,6 +254,7 @@ class FormatDetector:
             elif isinstance(tool, dict) and "input_schema" in tool:  # Anthropic tool shape
                 schemas[tool.get("name", "?")] = tool["input_schema"]
         problems: list[Evidence] = []
+        unchecked: SchemaRefError | None = None
         for call in record.tool_calls:
             function = call.get("function") or {}
             name = function.get("name", "?")
@@ -254,15 +272,23 @@ class FormatDetector:
                 continue
             schema = schemas.get(name)  # a tool that was not offered is F14 (tool use)
             if isinstance(schema, dict):
-                error = next(iter(jsonschema.Draft202012Validator(schema).iter_errors(args)), None)
-                if error is not None:
+                try:
+                    errors = schema_errors(schema, args)
+                except SchemaRefError as exc:
+                    unchecked = exc  # the other calls are still checked
+                    continue
+                if errors:
                     problems.append(
                         Evidence(
                             detector=self.name,
-                            detail=f"tool {name!r}: arguments break its schema: {error.message}",
+                            detail=(
+                                f"tool {name!r}: arguments break its schema: {errors[0].message}"
+                            ),
                         )
                     )
         if not problems:
+            if unchecked is not None:
+                raise unchecked
             return []
         return [
             Finding(

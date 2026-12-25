@@ -50,7 +50,8 @@ ruff check . && ruff format --check . && mypy && lint-imports
 pip install -e ".[docs]" && mkdocs build --strict
 ```
 
-CI runs these on Python 3.10 to 3.14 on Linux.
+CI runs these on Python 3.10 to 3.14 on Linux, and the tests on Windows (3.10 and 3.13) and
+with every optional integration installed.
 
 ## Security
 

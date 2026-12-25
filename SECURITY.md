@@ -20,6 +20,11 @@ Also, since 0.5: a way for an API key to reach a host it should not (see below),
 `.env` file or a results file to grant trust, for a client counterfix builds to follow a
 redirect, or for a key value to appear unmasked in an error, a verdict or a report.
 
+Since 0.5.5: a way for the call being checked, its schemas or a results file to make
+counterfix open a URL or a local file. Up to 0.5.4, a `$ref` in a JSON schema
+(`response_format`, `tools`, the `json_valid` metric, a Promptfoo `is-json` assertion) could
+do that; if you check calls whose schemas come from other people, use 0.5.5 or later.
+
 ## How keys are handled (0.5)
 
 * A key goes only to its own provider's host over https on the default port, unless you
