@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -37,6 +38,10 @@ def _escape_tags(text: str, material: dict[str, str]) -> str:
             if tag in text:
                 text = text.replace(tag, tag.replace("<", "&lt;"))
     return text
+
+
+_CACHED_SYSTEM = "2c13422f365fcd4d7c73bf51a335eea52a0f4141ab841e0cde1fcd8f3c4473ec"
+"""sha256 of the SYSTEM prompt that cached verdicts so far were asked with."""
 
 
 def render(task: JudgeTask) -> str:
@@ -130,6 +135,13 @@ class LLMJudge:
     @property
     def name(self) -> str:
         return self.caller.name
+
+    @property
+    def cache_tag(self) -> str | None:
+        """None while SYSTEM is the prompt the existing caches were made with (their keys
+        stay valid); after SYSTEM changes, its hash, so CachedJudge asks again."""
+        digest = hashlib.sha256(SYSTEM.encode("utf-8")).hexdigest()
+        return None if digest == _CACHED_SYSTEM else digest
 
     def _messages(self, task: JudgeTask) -> list[dict[str, str]]:
         if self.system_role:

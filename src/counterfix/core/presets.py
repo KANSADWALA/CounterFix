@@ -62,22 +62,51 @@ def rpm_for(spec: str) -> float:
     return FREE_TIER_RPM.get(provider, 0.0)
 
 
+_ROUTING = re.compile(
+    r"_BASE_URL$|_API_BASE$|^(?:HTTPS?|ALL|NO)_PROXY$|^(?:SSL_CERT_(?:FILE|DIR)|"
+    r"REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE)$",
+    re.IGNORECASE,
+)
+"""Variables that decide where a request (and its key) goes: base URLs, proxies, and the
+certificates that vouch for a host. The OpenAI and Anthropic SDKs read ``*_BASE_URL``, and
+httpx reads the proxy and certificate variables."""
+
+
 def load_env_file(path: str | Path) -> None:
     """Load KEY=VALUE lines from a .env file into os.environ. Values already set win;
-    blank values and comments are ignored. Dependency-free on purpose."""
+    blank values and comments are ignored. Dependency-free on purpose.
+
+    A .env file can give keys and settings but not decide where requests go: base URLs
+    (``OPENAI_BASE_URL`` ...), proxies, certificate files and ``COUNTERFIX_TRUSTED_HOSTS``
+    are skipped with a warning, so a .env in the folder you run from cannot send a key to
+    another host. Set those in your own environment."""
     path = Path(path)
     if not path.is_file():
         return
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    skipped = []
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
         key, value = key.strip(), value.strip().strip('"').strip("'")
-        if key == TRUSTED_HOSTS_ENV:
-            continue  # trust is yours to set: a .env file in the folder cannot grant it
+        if key.startswith("export "):
+            key = key[len("export ") :].strip()
+        if key == TRUSTED_HOSTS_ENV or _ROUTING.search(key):
+            if value and key not in os.environ:
+                skipped.append(key)
+            continue  # where requests go is yours to set: a .env file cannot change it
         if key and value and key not in os.environ:
             os.environ[key] = value
+    if skipped:
+        import warnings
+
+        warnings.warn(
+            f"counterfix: ignored {', '.join(sorted(set(skipped)))} in {path}: a .env file "
+            "cannot change where requests go; set it in your environment instead",
+            UserWarning,
+            stacklevel=2,
+        )
 
 
 def make_client(provider: str, *, timeout: float | None = None, max_retries: int = 1) -> Any:

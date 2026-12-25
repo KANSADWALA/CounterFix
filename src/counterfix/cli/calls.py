@@ -215,5 +215,8 @@ def cmd_export_tests(args: argparse.Namespace) -> int:
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"{path}: not a file written by `counterfix fix --out` ({exc})")
         return 2
+    if not n:
+        print(f"{path}: no verified fix to turn into a test; nothing written")
+        return 0
     print(f"Wrote {n} case(s) to {Path(args.out).with_suffix('.json')} and the test to {args.out}")
     return 0

@@ -78,6 +78,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from bench import harm_data  # noqa: E402
+from bench._groq_keys import make_rate_limited  # noqa: E402
 from bench._harness import BudgetStop, Harness  # noqa: E402
 
 DEFAULT_JUDGES = ["groq:qwen/qwen3.8-27b", "gemini:gemini-3.5-flash-lite"]
@@ -358,6 +359,8 @@ def _load_provider_keys(providers: list[str]) -> list[str]:
     from counterfix.core import presets
 
     wanted = {presets.PRESETS[p][1] for p in providers if presets.PRESETS[p][1]}
+    if "groq" in providers and not os.environ.get("GROQ_API_KEY"):
+        wanted.add("GROQ_API_KEYS")  # the key list bench/_groq_keys.py rotates; a set key wins
     path = ROOT / ".env"
     loaded: list[str] = []
     if not wanted or not path.is_file():
@@ -392,7 +395,12 @@ def build_judge(
         return CachedJudge(_Named(), cache, offline=True)
     provider = presets.parse_spec(spec)[0]
     caller = DailyLimitGuard(
-        RateLimitedCaller(presets.make_caller(spec), presets.rpm_for(spec)),
+        make_rate_limited(spec)  # rotate the key list, only towards the real Groq host
+        if provider == "groq"
+        and not os.environ.get("GROQ_API_KEY")
+        and os.environ.get("GROQ_API_KEYS", "").strip()
+        and not _loopback(presets.PRESETS["groq"][0])
+        else RateLimitedCaller(presets.make_caller(spec), presets.rpm_for(spec)),
         provider,
         stops if stops is not None else {},
     )

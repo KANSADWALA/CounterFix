@@ -214,6 +214,11 @@ class _Guard:
             if not guard.config.enabled:
                 return create(*args, **kwargs)
             start = time.perf_counter()
+            messages = kwargs.get("messages")
+            if messages is not None and not isinstance(messages, (list, tuple, str, dict)):
+                # an iterator would be used up by the SDK: keep one list for the call, the
+                # record and any retry (the SDKs type messages as Iterable)
+                kwargs["messages"] = list(messages)
             if kwargs.get("stream"):
                 return guard.wrap_stream(create(*args, **kwargs), kwargs, start)
             result = create(*args, **kwargs)  # the user's own errors propagate unchanged

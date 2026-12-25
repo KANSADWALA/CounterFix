@@ -48,7 +48,8 @@ pytest tests/test_prompt_regressions.py --counterfix-caller groq:qwen/qwen3.8-27
 pytest tests/test_prompt_regressions.py --counterfix-caller my-model@http://localhost:8000/v1
 ```
 
-`openai:MODEL` also works and honours `OPENAI_BASE_URL`; the `MODEL@URL` form uses
+`openai:MODEL` also works and honours `OPENAI_BASE_URL` set in your environment (not in a
+`.env` file); the `MODEL@URL` form uses
 `OPENAI_API_KEY` if it is set. A case that cannot run (no key, or it came from a custom
 server and no caller was named) is skipped on your machine, but **fails in CI**, so a
 green build means the cases really ran.

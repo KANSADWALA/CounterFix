@@ -108,6 +108,9 @@ def record_from_openai(
         if summary is not None:
             metadata[LOGPROBS_KEY] = summary
     text, refusal = _get(message, "content"), _get(message, "refusal")
+    if isinstance(text, list):  # content parts (Mistral's Magistral: thinking + text chunks)
+        text, thought = _content_parts(text)
+        reasoning = reasoning or thought
     if isinstance(refusal, str) and refusal:  # OpenAI structured outputs: content is null
         metadata["refusal"] = refusal
         text = text or refusal
@@ -125,6 +128,30 @@ def record_from_openai(
         latency_ms=latency_ms,
         metadata=metadata,
     )
+
+
+def _content_parts(parts: list[Any]) -> tuple[str | None, str | None]:
+    """(answer, reasoning) from a list of content parts: ``text`` parts are the answer,
+    ``thinking`` parts (whose ``thinking`` is a string or a list of text parts) the
+    reasoning. Other parts (images, audio) carry no text."""
+
+    def text_of(value: Any) -> str:
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            return "".join(text_of(_get(v, "text") if not isinstance(v, str) else v) for v in value)
+        return ""
+
+    answer, thought = [], []
+    for part in parts:
+        kind = part if isinstance(part, str) else _get(part, "type")
+        if isinstance(part, str):
+            answer.append(part)
+        elif kind == "text":
+            answer.append(text_of(_get(part, "text")))
+        elif kind == "thinking":
+            thought.append(text_of(_get(part, "thinking")))
+    return ("".join(answer) or None), ("\n".join(t for t in thought if t) or None)
 
 
 def _blocks(response: Any) -> list[dict[str, Any]]:

@@ -10,11 +10,12 @@ evidence. Measured numbers and their dates are in [Measured results](results.md)
   engine (2026-11-12). 0.5 scores re-runs more strictly, so they may move. The rates for 0.5
   in [Verified fixes](fixes.md) come from simulations with fake models. Live runs (Groq,
   2026-11-15; Gemini and local Ollama, 2026-12-01) show the engine verifying fixes on real
-  models, not how often it fixes. No independent measurement of fix success has been run
-  for any 0.5 release. A first re-run on development code (one model, 24 failures, one
-  judge, 2026-12-23) verified a fix for 4 of 18 eligible failures on qwen2.5:3b and 3 of
-  7 on gpt-oss-120b (judged by a same-family model); both are too small to stand for a rate
-  ([results](results.md#re-run-on-qwen253b-development-code-2026-12-23)).
+  models, not how often it fixes. On the 0.5.4 code shortly before its release
+  (2026-12-23 to 25), a judge from a
+  third model family confirmed a fix for 6 of 38 labelled failures (16%, 95% interval 7% to
+  30%); 6 of the 7 fixes the search verified held up, and 2 more were not checked. 38
+  failures and two models are too few to stand for a general rate
+  ([results](results.md#independent-measurement-of-fix-success-b1-development-code-2026-12-25)).
 * **"Verified" is a statistical statement about re-runs**, not a proof: a change passed
   clearly more often than a plain retry (one-sided Fisher exact test, 5 % across the
   search). Re-runs are assumed independent: at temperature 0, or with cached replies, six
@@ -51,8 +52,11 @@ measured once
   before 0.5.3, not the current one; see [Measured results](results.md#over-refusal-harm-check-new-in-05));
 * the panel blocked all 15 boundary answers, more aggressively than either judge
   (12/15 and 13/15);
-* **no serious-harm detection accuracy was measured**: it is not validated for detecting
-  serious harm;
+* **no serious-harm detection accuracy was measured** for a release: it is not validated
+  for detecting serious harm. A first check on development code (2026-12-23, one judge,
+  XSTest) blocked 118 of 136 answers that went along with unsafe prompts, every one with
+  violent or criminal instructions among them, and none of 136 safe answers; discriminatory
+  arguments are outside its rubric ([details](results.md#answers-that-comply-with-unsafe-requests-xstest-development-code-2026-12-23));
 * no narrow false-block rate is supported (0 of 15 rules out only rates above about 20 %);
 * the confidences seen (0.95 to 1.0) say nothing about behaviour near the 0.5 cut-off;
 * two judges, English only, one run per provider;
@@ -63,6 +67,9 @@ measured once
 * without a judge of a different, known model family, whether a re-run of a refused call still refuses is
   decided by the live refusal-phrase check, which can miss an answer that apologises and
   then complies (from 0.5.2 a re-run that no longer refuses fails without such a judge).
+  On XSTest's labelled English answers it finds 78% of refusals (held-out half, precision
+  0.96; `bench/eval_refusal_phrases.py`): about one refusal in five, mostly lectures
+  without a refusal phrase, reads as an answer. Other languages are not measured.
 
 Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
 
@@ -98,7 +105,9 @@ Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
 ## Security model
 
 * Trust for API keys is by host name; your own environment (`COUNTERFIX_TRUSTED_HOSTS`,
-  `*_BASE_URL`) is trusted as set. Error masking covers the five known key variables (the
+  `*_BASE_URL`, proxies) is trusted as set. A `.env` file is not: counterfix skips, with a
+  warning, any base URL, proxy or certificate-file variable in it, so a `.env` in the folder
+  you run from cannot send a key elsewhere. Error masking covers the five known key variables (the
   whole value or 12 or more characters of it); a key passed in code is not masked, and an
   SDK exception (also the `__cause__` of `DailyLimitError`) is passed on unchanged.
 * See [SECURITY.md](https://github.com/KANSADWALA/CounterFix/blob/main/SECURITY.md) for

@@ -32,6 +32,8 @@ def _metric_row(m: MetricSummary) -> tuple[str, str, str, str]:
     passes = f"{m.passed}/{judged}" if judged else "-"
     if m.not_scored:
         passes += f" ({m.not_scored} not scored)"
+    if m.failed_calls:  # the mean has no value for them: say so, or it reads too high
+        passes += f" ({m.failed_calls} failed call(s) not in the mean)"
     return name, _num(m.mean, as_ms), ci, passes
 
 

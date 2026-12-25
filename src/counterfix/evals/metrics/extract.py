@@ -57,7 +57,11 @@ def extract_choice(text: str, letters: str = "ABCD") -> str | None:
 
 
 # thousands separators only in groups of three (1,234,567), so a list "3,4" is two numbers
-_NUMBER = re.compile(r"-?\$?\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?!\d)|-?\.\d+")
+# and an exponent written straight after the digits (4.2e1, 6.02E+23): float() reads it
+_NUMBER = re.compile(
+    r"-?\$?\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+(?![\w.]))?(?!\d)"
+    r"|-?\.\d+(?:[eE][-+]?\d+(?![\w.]))?"
+)
 
 
 def _to_float(token: str) -> float | None:

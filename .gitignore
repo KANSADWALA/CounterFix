@@ -31,3 +31,6 @@ bench/results/lm_eval_parity_*_answers.jsonl
 bench/results/lm_eval_parity_*.json
 bench/results/lm_eval_parity/
 bench/results/lm_eval_parity_last.md
+
+# downloaded datasets (their own licences): fetched by bench scripts, never committed
+bench/data/external/

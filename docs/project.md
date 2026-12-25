@@ -32,7 +32,8 @@ of F4 to F9 was not labelled) were closed in 0.5.3; the remaining limits are in
   simulations, the harm-check measurement, with dates and the engine version they were
   measured with.
 - [Limitations](limitations.md): what has not been measured. No fix-success rate is claimed
-  for any 0.5 release, and the harm check is not validated for serious harm.
+  (the independent measurement covers 38 failures and two models), and the harm
+  check is not validated for serious harm.
 - [How it works](concepts.md#why-the-baseline-matters): the statistical test behind
   "verified".
 

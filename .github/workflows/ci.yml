@@ -29,6 +29,41 @@ jobs:
       - name: Tests (no live API calls)
         run: pytest
 
+  windows:
+    # Native Windows: cp1252 consoles, \r\n files, no SIGALRM (the code checks' timeouts).
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install
+        run: python -m pip install -e ".[dev,openai]"
+      - name: Tests (no live API calls)
+        run: pytest
+
+  integrations:
+    # Every optional integration installed, so their tests run instead of skipping.
+    # Offline like the rest: fake clients and local fake servers, no API keys.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: python -m pip install -e ".[dev,all]" llama-index-core
+      - name: Every integration imports (a missing one would only skip its tests)
+        run: python -c "import openai, anthropic, litellm, langchain_core, opentelemetry.sdk, mcp, llama_index.core, yaml"
+      - name: Tests (no live API calls)
+        run: pytest -rs
+
   docs:
     runs-on: ubuntu-latest
     steps:

@@ -26,16 +26,14 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from bench._groq_keys import groq_configured, make_rate_limited  # noqa: E402
 from bench.eval_judges import CACHE, _NamedOnly  # noqa: E402
 from counterfix import Config  # noqa: E402
-from counterfix.core.caller import RateLimitedCaller  # noqa: E402
 from counterfix.core.detector import SkipCheck  # noqa: E402
 from counterfix.core.presets import (  # noqa: E402
     JUDGE_MODELS,
     judge_params,
     load_env_file,
-    make_caller,
-    rpm_for,
     supports_json_mode,
 )
 from counterfix.core.record import CallRecord, Message  # noqa: E402
@@ -85,13 +83,12 @@ def main() -> int:
     ap.add_argument("--offline", action="store_true", help="cached verdicts only")
     args = ap.parse_args()
     load_env_file(ROOT / ".env")
-    import os
 
-    specs = args.judge or (
-        [f"groq:{JUDGE_MODELS['groq']}"] if os.environ.get("GROQ_API_KEY") else []
-    )
+    specs = args.judge or ([f"groq:{JUDGE_MODELS['groq']}"] if groq_configured() else [])
     if not specs:
-        sys.exit("no judge: add GROQ_API_KEY to .env or pass --judge provider:model")
+        sys.exit(
+            "no judge: add GROQ_API_KEY (or GROQ_API_KEYS) to .env or pass --judge provider:model"
+        )
     rows = [json.loads(line) for line in SEED.read_text(encoding="utf-8").splitlines() if line]
     lines = [
         "# F13 prompt-injection check against labelled answers",
@@ -107,7 +104,7 @@ def main() -> int:
         if args.offline:
             judge: Any = CachedJudge(_NamedOnly(spec), CACHE, offline=True)
         else:
-            caller = RateLimitedCaller(make_caller(spec), rpm_for(spec))
+            caller = make_rate_limited(spec)
             llm = LLMJudge(caller, params=judge_params(spec), json_mode=supports_json_mode(spec))
             judge = CachedJudge(llm, CACHE)
         check = InjectionCheck(judge)

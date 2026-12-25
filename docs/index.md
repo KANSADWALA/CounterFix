@@ -6,9 +6,9 @@
 [How it works](concepts.md){ .md-button }
 
 !!! note "Which version these pages describe"
-    These pages follow the `main` branch and describe counterfix 0.5.3, released
-    2026-12-09 ([counterfix on PyPI](https://pypi.org/project/counterfix/)). Behaviour
-    marked **from 0.5.2** or **from 0.5.3** is not in earlier versions.
+    These pages follow the `main` branch and describe counterfix 0.5.4, released
+    2026-12-25 ([counterfix on PyPI](https://pypi.org/project/counterfix/)). Behaviour
+    marked **from 0.5.2**, **from 0.5.3** or **from 0.5.4** is not in earlier versions.
     `counterfix --version` shows the version you have.
 
 ## What it is
@@ -145,8 +145,9 @@ print(result.explain())
 - It does not prove that a fix works in general. A VERIFIED change beat the plain retry
   on the tested call and model; test it on your other prompts too
   ([Prompt regression tests](testing.md)).
-- No fix-success rate is claimed for any 0.5 release: the planned independent measurement
-  has not been run.
+- No general fix-success rate is claimed. The independent measurement, run on the 0.5.4
+  code shortly before its release, is small: a judge from a third model family confirmed a fix for 6
+  of 38 labelled failures ([details](results.md#independent-measurement-of-fix-success-b1-development-code-2026-12-25)).
 - Judged checks are only as good as the judge, and were measured on small labelled sets
   ([Measured results](results.md)).
 - The harm check that guards changes to refused calls is not validated for detecting
@@ -159,9 +160,10 @@ Live with the 0.5 code before 0.5.3: Groq (target, judge, and through the LiteLL
 callback), Gemini (target and judge) and a local Ollama (target). For 0.5.3 itself, one
 small Groq-only judge pilot with a scripted target
 ([details](results.md#groq-only-pilot-of-the-053-code)). The other providers and integrations are
-tested offline only (real SDKs against fake servers, or a library's mock mode). No
-independent measurement of fix success has been run for any 0.5 release (the planned B1
-run has not been done), so no fix-success rate is claimed. See [Providers](providers.md),
+tested offline only (real SDKs against fake servers, or a library's mock mode). The
+independent measurement of fix success, run on the 0.5.4 code shortly before its release,
+covers 38 labelled failures and two models, so no general rate is claimed; it is in
+[Measured results](results.md#independent-measurement-of-fix-success-b1-development-code-2026-12-25). See [Providers](providers.md),
 [Measured results](results.md) and [Limitations](limitations.md).
 
 It plugs into OpenAI-compatible clients (OpenAI, Groq, Gemini, OpenRouter, Ollama; other

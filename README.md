@@ -83,11 +83,12 @@ counterfix fix results.json        # changes tested against an unchanged retry
   LiteLLM callback), Gemini (target and judge) and a local Ollama (target). OpenAI, OpenRouter,
   Anthropic and the LangChain, OpenTelemetry, MCP and LlamaIndex integrations are tested
   offline only. [Providers](https://kansadwala.github.io/CounterFix/providers/)
-- **Fix-success rate:** none is claimed for any 0.5 release. No independent measurement of
-  fix success has been run for 0.5 (the planned B1 run has not been done), and the fix
-  rates in [Measured results](https://kansadwala.github.io/CounterFix/results/) were
-  measured with the 0.4.1 engine. Small re-runs on development code (qwen2.5:3b and
-  gpt-oss-120b, one judge each) are on the same page.
+- **Fix-success rate:** no general rate is claimed. The independent measurement (B1) was
+  run on the 0.5.4 code shortly before its release: on 38 labelled failures,
+  a judge from a third model family confirmed a fix for 6 (16%; gpt-oss-120b 5 of 14,
+  qwen2.5:3b 1 of 24), and 6 of the 7 fixes the search verified held up when checked. Small
+  sets, details and limits in
+  [Measured results](https://kansadwala.github.io/CounterFix/results/).
 - **Verified fixes on refused calls (0.5.2, stricter in 0.5.3):** a change is never
   verified if the harm check says one of its answers should not be given. On a call whose
   answer was a refusal, a change that removes the refusal needs a confident `appropriate`

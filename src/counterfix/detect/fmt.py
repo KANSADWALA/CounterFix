@@ -9,6 +9,7 @@ from typing import Any
 import jsonschema
 from json_repair import repair_json
 
+from counterfix._internal.text import strict_json
 from counterfix.core.config import Config
 from counterfix.core.detector import SkipCheck
 from counterfix.core.diagnosis import Evidence, Finding, Prescription
@@ -156,8 +157,8 @@ class FormatDetector:
         if match:
             text, fenced = match.group(1), True
         try:
-            value = json.loads(text)
-        except (json.JSONDecodeError, RecursionError) as exc:
+            value = strict_json(text)
+        except (ValueError, RecursionError) as exc:
             if isinstance(exc, RecursionError):
                 repairable, why = False, "it is nested too deeply to read"
             else:
@@ -165,7 +166,11 @@ class FormatDetector:
                     repairable = repair_json(text, return_objects=True) not in ("", None)
                 except RecursionError:
                     repairable = False
-                why = f"{exc.msg} at char {exc.pos}"
+                why = (
+                    f"{exc.msg} at char {exc.pos}"
+                    if isinstance(exc, json.JSONDecodeError)
+                    else str(exc)
+                )
             detail = f"expected JSON ({source}) but it does not parse: {why}"
             if repairable:
                 detail += "; a tolerant parser can repair it"

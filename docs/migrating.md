@@ -1,5 +1,34 @@
 # Upgrading to 0.5
 
+## 0.5.4 (2026-12-25)
+
+Correctness and security fixes; no public name was added or removed. What can change for
+you on upgrade:
+
+* **`.env` no longer decides where requests go.** Base URLs (`OPENAI_BASE_URL` ...),
+  proxies (`HTTPS_PROXY` ...), certificate files and `COUNTERFIX_TRUSTED_HOSTS` in a `.env`
+  file are skipped with a warning. Set them in your own environment, which is still trusted.
+* **`fix()` checks its arguments.** `runs` below 1, `alpha` outside (0, 1), and a negative or
+  fractional `max_runs` or `max_judge_calls` raise `ValueError`. `max_runs=0` still means no
+  re-runs.
+* **Fewer changes may be verified.** Failures set aside as caused by another (a false claim
+  under a false premise, say) are now asked again on every re-run that would pass. A change
+  that leaves one behind ends at most `partially_improved_not_verified`. This costs one judge
+  call per set-aside judge-only failure per such run, within `max_judge_calls`.
+* **Stricter metrics.** `json_match` compares JSON values as JSON (`true` is not `1`), and
+  `json_valid` and F2 reject `NaN` and `Infinity`. `tool_call` fails a call nobody expected
+  (`extra_call`): pass `ToolCallMatch(allow_extra=True)` to allow extra calls.
+* **Unchecked calls are visible.** `Diagnosis.check_failed` says why a call was not fully
+  checked; `counterfix diagnose --fail-on-failure` exits 2 on such a call, and
+  `counterfix.testing.assert_ok` raises on one.
+* **Docker sandbox:** the program runs as user `nobody` under coreutils `timeout`, so the
+  image must have `timeout` (the official `python` images do).
+* **Exported regression tests** about a failure only a judge can see need
+  `--counterfix-judge`: skipped locally, failed in CI without it.
+* `tenacity` is no longer installed with counterfix (it was unused).
+
+The full list is in the [CHANGELOG](https://github.com/KANSADWALA/CounterFix/blob/main/CHANGELOG.md).
+
 ## 0.5.3 (2026-12-09)
 
 **Small API changes:**

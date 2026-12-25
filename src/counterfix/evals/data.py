@@ -29,6 +29,7 @@ settings, so a run is one command::
 from __future__ import annotations
 
 import csv
+import io
 import json
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -36,7 +37,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from counterfix._internal.lines import json_lines
+from counterfix._internal.lines import json_lines, read_text
 from counterfix._internal.loading import load_callable as load_callable
 from counterfix.core.record import Message
 
@@ -72,9 +73,8 @@ def read_rows(path: str | Path) -> list[dict[str, Any]]:
     """Rows from a .jsonl, .json (list, or object with "items") or .csv file."""
     p = Path(path)
     if p.suffix == ".csv":  # newline="" keeps quoted multi-line cells whole
-        with p.open(encoding="utf-8-sig", newline="") as f:
-            return [dict(r) for r in csv.DictReader(f)]
-    text = p.read_text(encoding="utf-8-sig")  # -sig: files saved by Excel start with a BOM
+        return [dict(r) for r in csv.DictReader(io.StringIO(read_text(p), newline=""))]
+    text = read_text(p)  # files saved by Excel or PowerShell start with a BOM
     if p.suffix == ".json":
         data = json.loads(text)
         rows = data.get("items", data) if isinstance(data, dict) else data
@@ -213,7 +213,7 @@ def make_items(
 def load_suite(path: str | Path) -> dict[str, Any]:
     """A suite file as a dict; ``data`` is resolved relative to the suite file."""
     p = Path(path)
-    text = p.read_text(encoding="utf-8-sig")
+    text = read_text(p)
     if p.suffix in (".yaml", ".yml"):
         try:
             import yaml
@@ -242,7 +242,7 @@ def is_suite(path: str | Path) -> bool:
         return True
     if p.suffix == ".json":
         try:
-            data = json.loads(p.read_text(encoding="utf-8-sig"))
+            data = json.loads(read_text(p))
         except (OSError, json.JSONDecodeError):
             return False
         return isinstance(data, dict) and "data" in data

@@ -66,6 +66,12 @@ def run_detectors(
         why = "the stream was closed before its end, so the part that was read is not checked"
         diagnosis.skipped["stream"] = diagnosis.unavailable["stream"] = why
         return diagnosis
+    if (record.finish_reason or "").lower() == "pause_turn":
+        # Anthropic paused a long server-tool turn; you send it back to continue it, so
+        # what came so far is not the answer (it would look empty or cut off)
+        why = "the turn was paused (stop_reason pause_turn): continue it to get the answer"
+        diagnosis.skipped["paused"] = diagnosis.unavailable["paused"] = why
+        return diagnosis
     for detector in detectors:
         name = getattr(detector, "name", type(detector).__name__)
         try:

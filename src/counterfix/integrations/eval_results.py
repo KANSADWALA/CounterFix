@@ -39,7 +39,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, SchemaError
 
-from counterfix._internal.lines import json_lines
+from counterfix._internal.lines import json_lines, read_text
 from counterfix.core.record import CallRecord, Message, Usage
 from counterfix.judges.tasks import CONTEXT_KEY, REFERENCE_KEY
 
@@ -130,7 +130,7 @@ def detect_tool(path: str | Path) -> str | None:
 
 
 def _load(path: Path) -> Any:
-    text = path.read_text(encoding="utf-8-sig")
+    text = read_text(path)
     if path.suffix.lower() == ".csv":
         text = text.replace("\r\n", "\n")  # a CSV saved on Windows
         return list(csv.DictReader(io.StringIO(text, newline="")))  # keeps multi-line cells

@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from counterfix._internal.lines import append_line, json_lines
+from counterfix._internal.lines import append_line, json_lines, read_text
 from counterfix.core.presets import redact
 from counterfix.judges.base import Judge
 from counterfix.lint import LintIssue
@@ -16,7 +16,7 @@ from counterfix.lint import LintIssue
 
 def _prompts(path: Path) -> Iterator[tuple[str, Any, dict[str, Any]]]:
     """Yield (label, prompt, params) for every prompt in the file."""
-    text = path.read_text(encoding="utf-8-sig")
+    text = read_text(path)
     suffix = path.suffix.lower()
     if suffix == ".jsonl":
         for n, line in enumerate(json_lines(text), 1):
