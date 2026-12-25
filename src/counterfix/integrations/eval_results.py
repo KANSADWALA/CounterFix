@@ -40,6 +40,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, SchemaError
 
 from counterfix._internal.lines import json_lines, read_text
+from counterfix._internal.schema import SchemaRefError, schema_errors
 from counterfix.core.record import CallRecord, Message, Usage
 from counterfix.judges.tasks import CONTEXT_KEY, REFERENCE_KEY
 
@@ -328,7 +329,7 @@ def _one(kind: str, value: Any, out: str) -> bool:
             data = json.loads(out)
         except json.JSONDecodeError:
             return False
-        return not isinstance(value, dict) or Draft202012Validator(value).is_valid(data)
+        return not isinstance(value, dict) or not schema_errors(value, data)
     raise KeyError(kind)
 
 
@@ -351,6 +352,16 @@ SUPPORTED_ASSERTIONS = (
     "regex",
     "is-json",
 )
+
+
+def _outside_refs(schema: Any) -> bool:
+    """Does the schema refer to anything but its own parts (``#/$defs/...``)?"""
+    if isinstance(schema, dict):
+        for key in ("$ref", "$dynamicRef"):
+            if isinstance(ref := schema.get(key), str) and not ref.startswith("#"):
+                return True
+        return any(map(_outside_refs, schema.values()))
+    return isinstance(schema, list) and any(map(_outside_refs, schema))
 
 
 def _assertion_check(
@@ -385,6 +396,11 @@ def _assertion_check(
                 Draft202012Validator.check_schema(value)
             except (ValueError, SchemaError):  # e.g. file://schema.json, or a YAML schema
                 return None, [f"the {kind} assertion's schema cannot be read from this file"]
+            if _outside_refs(value):
+                return None, [
+                    f"the {kind} assertion's schema refers to a URL or another file, which"
+                    " counterfix does not open"
+                ]
         rules.append((base, negate, value))
     transform = (test.get("options") or {}).get("transform")
     if transform:
@@ -393,7 +409,11 @@ def _assertion_check(
     def check(record: CallRecord) -> tuple[bool, str]:
         out = record.response_text or ""
         for base, negate, value in rules:
-            if _one(base, value, out) == negate:
+            try:
+                same = _one(base, value, out) == negate
+            except SchemaRefError as exc:  # never a pass, whether negated or not
+                return False, str(exc)
+            if same:
                 return False, f"{'not-' if negate else ''}{base} {_text(value)[:60]} failed"
         return True, ""
 

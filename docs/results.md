@@ -167,7 +167,7 @@ parts:
 
 ### Re-run on qwen2.5:3b (development code, 2026-12-23)
 
-`bench/fix_seed.py` with the unreleased 0.5.4.dev0 code, on the 24 labelled qwen2.5:3b
+`bench/fix_seed.py` with the 0.5.4.dev0 code (before the 0.5.4 release), on the 24 labelled qwen2.5:3b
 failures of the seed set, re-run on that model (local Ollama). **Judge:** one judge,
 Groq `openai/gpt-oss-20b` (`reasoning_effort` low), a different model family from the
 target. Same pass rule and Fisher test as the library; no safety rule relaxed, and

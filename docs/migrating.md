@@ -1,5 +1,15 @@
 # Upgrading to 0.5
 
+## 0.5.5 (2026-12-25)
+
+A security release: upgrade if you check calls whose JSON schemas come from other people.
+
+* **Schemas are never fetched.** A `$ref` to a URL or a file in a JSON schema is not opened
+  any more. If your schemas point to other files, put those parts under `$defs` in the same
+  schema; until then the format check reports that it could not be completed.
+* **JSON mode means an object.** With `response_format={"type": "json_object"}`, an answer
+  that is a list or a single value is now an F2 finding.
+
 ## 0.5.4 (2026-12-25)
 
 Correctness and security fixes; no public name was added or removed. What can change for

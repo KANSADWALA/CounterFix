@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from counterfix._internal.schema import SchemaRefError, schema_errors
 from counterfix._internal.text import strict_json
 from counterfix.core.record import CallRecord
 from counterfix.core.types import FailureType
@@ -36,9 +37,10 @@ class JsonValid(Metric):
             return 0.0, f"not valid JSON: {exc}"
         schema = self.options.get("schema")
         if schema:
-            import jsonschema
-
-            errors = sorted(jsonschema.Draft202012Validator(schema).iter_errors(data), key=str)
+            try:
+                errors = sorted(schema_errors(schema, data), key=str)
+            except SchemaRefError as exc:
+                return None, f"not scored: {exc}"
             if errors:
                 return 0.0, f"schema: {errors[0].message[:120]}"
         return 1.0, "valid JSON"

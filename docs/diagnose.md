@@ -17,6 +17,11 @@ print(report.explain())
 exact, in code: sentence, word and bullet counts, letter case, reply language, British or
 American spelling, banned words, "end with a question", "only the number" and similar.
 
+F2 reads the JSON answer against your schema. Only references inside the schema
+(`#/$defs/...`) are followed: counterfix never opens a URL or a file named in one, and says
+in `report.errors` that the check could not be completed (from 0.5.5). With
+`response_format={"type": "json_object"}`, a list or a single value is F2 too.
+
 ## One mistake, one cause
 
 A wrong calculation is reported as F8, not also as an invented fact (F4); a cut-off answer

@@ -2,6 +2,29 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## 0.5.5 (2026-12-25)
+
+**Security release: upgrade if you check calls whose schemas come from other people.** Four
+issues found in 0.5.4, all also in 0.5.3 (tests in `tests/test_open_issues_054.py`).
+
+Security
+- **A JSON schema can no longer make counterfix open a URL or a local file.** A `$ref` to an
+  `http://` or `file://` address in `response_format`, `tools`, the `json_valid` metric's
+  schema or a Promptfoo `is-json` assertion was downloaded or read, and the finding could
+  quote what came back. If you check calls whose schemas come from other people (a gateway, a
+  hosted app), upgrade. Only references inside the schema (`#/$defs/...`) are followed now. A
+  schema that needs an outside one is reported as not checked: `diagnosis.errors["format"]`,
+  a `json_valid` score of None, or a note on the Promptfoo case.
+
+Checks
+- F3: the refusal check reads only the start of the answer, so its time no longer grows with
+  the length (100 KB: about 55 ms before, about 1 ms now).
+- F6: sentences are counted in an answer written without capitals ("one is here. two is
+  here." is two, not one). A sentence that ends in "no." is no longer joined to the next one.
+- F2: with `response_format={"type": "json_object"}`, a list or a single value is reported,
+  since that mode asks for an object; `fix()` then asks for one JSON object. Your own
+  `expected_schema` still decides when you give one.
+
 ## 0.5.4 (2026-12-25)
 
 **Code review of 2026-12-21: correctness fixes across diagnosis, fixes and the plugs.**

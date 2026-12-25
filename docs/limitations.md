@@ -97,6 +97,10 @@ Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
   outside quoted passages, and a count that the prompt only reports ("I wrote 3 paragraphs")
   or asks about ("What are the 3 steps?") is not taken as an instruction. Wordings outside
   the rules are still missed.
+* **Sentence counts are a reading, not a parse.** An answer that starts with a small letter is
+  read as written without capitals (from 0.5.5), so a small letter can start a sentence there;
+  in other answers it cannot. A sentence that starts with a digit is counted with the one
+  before it.
 * **Code runs with a time limit everywhere, a memory limit only on Linux and macOS.** The
   subprocess sandbox caps memory, CPU time and file size there; on Windows only the time
   limit holds (the process tree is killed), so `memory_mb` is not enforced. Use
@@ -110,11 +114,15 @@ Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
   you run from cannot send a key elsewhere. Error masking covers the five known key variables (the
   whole value or 12 or more characters of it); a key passed in code is not masked, and an
   SDK exception (also the `__cause__` of `DailyLimitError`) is passed on unchanged.
+* JSON schemas are never fetched (from 0.5.5): only references inside the schema are
+  followed. A schema that needs a URL or another file is reported as not checked, not as a
+  pass or a miss.
 * See [SECURITY.md](https://github.com/KANSADWALA/CounterFix/blob/main/SECURITY.md) for
   what is in scope.
 
 ## Platforms and CI
 
 * Tested locally on Windows (Python 3.10) and Linux (Python 3.11, 3.12 and 3.13). CI runs
-  Python 3.10 to 3.14 with the dev and openai extras: the Anthropic, LiteLLM, LangChain,
-  MCP, OpenTelemetry and LlamaIndex tests skip there and run locally.
+  Python 3.10 to 3.14 on Linux and 3.10 and 3.13 on Windows with the dev and openai extras;
+  one more Linux job (3.12) installs every optional integration, so the Anthropic, LiteLLM,
+  LangChain, MCP, OpenTelemetry and LlamaIndex tests run there too (offline).

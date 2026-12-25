@@ -41,13 +41,17 @@ _HEADING = re.compile(r"^\s*(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*$|__[^_]+__:?\s*$|[-=*
 _MARKUP = re.compile(r"\*\*|__|(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w)|`")
 _SENTENCE_END = ".!?।॥؟。！？"
 _SPLIT = re.compile(rf"(?<=[{_SENTENCE_END}])[\"')\]]*\s+(?=[^\sa-z0-9])")
+# For an answer written without capitals ("one is here. two is here."), a lowercase word can
+# start a sentence too. Not after "..." or a closing quote ('"stop!" she said').
+_SPLIT_LOWER = re.compile(rf"{_SPLIT.pattern}|(?<=[{_SENTENCE_END}])(?<!\.\.)\s+(?=[a-z])")
 _TRAILING_JUNK = re.compile(r"[\s\"')\]*_`]+$")
 # A full stop that belongs to an abbreviation ends no sentence: "Dr. Smith wrote." is one.
+# "No. 5" needs no entry: a digit never starts a sentence here, and "no." often ends one.
 # Single initials ("J. R. R. Tolkien") are left out: "A. B. C." is three sentences in a test
 # answer more often than a name in a real one.
 _ABBREVIATION = re.compile(
     r"(?:^|[\s(\[\"'])(?:dr|mr|mrs|ms|prof|sr|jr|st|vs|etc|e\.g|i\.e|cf|al|inc|ltd|co|corp|"
-    r"approx|no|fig|vol|dept|u\.s|u\.k)\.[\"')\]]*$",
+    r"approx|fig|vol|dept|u\.s|u\.k)\.[\"')\]]*$",
     re.IGNORECASE,
 )
 
@@ -87,7 +91,9 @@ def is_numbered(answer: str) -> bool:
 
 def sentences(answer: str) -> list[str]:
     """Sentences, counting a line without end punctuation as one (titles, list items).
-    A line that continues the previous one in lowercase is joined to it."""
+    A line that continues the previous one in lowercase is joined to it. An answer that
+    starts in lowercase is read as written without capitals: there, a lowercase word after
+    end punctuation starts a sentence."""
     blocks: list[str] = []
     for line in _lines(answer):
         match = _ITEM.match(line)
@@ -101,9 +107,11 @@ def sentences(answer: str) -> list[str]:
             blocks[-1] += " " + text
         else:
             blocks.append(text)
+    first = next((ch for block in blocks for ch in block if ch.isalpha()), "")
+    split = _SPLIT_LOWER if first.islower() else _SPLIT
     out: list[str] = []
     for block in blocks:
-        for part in _SPLIT.split(block):
+        for part in split.split(block):
             if not any(ch.isalnum() for ch in part):
                 continue
             if out and _ABBREVIATION.search(out[-1]):  # the split was inside a sentence
