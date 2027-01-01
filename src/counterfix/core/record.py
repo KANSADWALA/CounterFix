@@ -75,6 +75,18 @@ class Timing(BaseModel):
         return (self.last_chunk_ms - self.ttft_ms) / (self.chunks - 1)
 
 
+_ANSWER_METADATA = frozenset(
+    {"logprobs", "refusal", "stop_details", "stream_stopped", "code_check", "tool_check"}
+)
+
+
+def task_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+    """The metadata that belongs to the question (passages, labels, reference answer...), for
+    a re-run to carry on. What was measured on one answer (its token probabilities, its
+    refusal field, its tool or code check) stays with that answer."""
+    return {k: v for k, v in metadata.items() if k not in _ANSWER_METADATA}
+
+
 class CallRecord(BaseModel):
     """A single LLM call: what was asked, with which settings, and what came back."""
 

@@ -36,7 +36,7 @@ from typing import Any, cast
 from counterfix._internal.lines import read_text
 from counterfix.core.caller import ModelCaller
 from counterfix.core.diagnosis import Diagnosis
-from counterfix.core.record import CallRecord, Message
+from counterfix.core.record import CallRecord, Message, task_metadata
 
 
 def assert_ok(target: Any, *, judge: Any = False, allow: tuple[str, ...] = ()) -> Diagnosis:
@@ -254,7 +254,7 @@ def run_case(
     passed, reports = 0, []
     for _ in range(runs):
         record = caller.complete(messages, **case.get("params", {}))
-        record.metadata = {**case.get("metadata", {}), **record.metadata}
+        record.metadata = {**task_metadata(case.get("metadata", {})), **record.metadata}
         report = diagnose(record, judge=judge)
         if judge is not False and report.check_failed is not None and not report.model_failures:
             cannot_run(f"case {case['id']} could not be checked: {report.check_failed}")

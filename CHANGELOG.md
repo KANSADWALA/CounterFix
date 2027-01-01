@@ -2,6 +2,41 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## 0.5.6 (2027-01-01)
+
+**Correctness patch from an external review of 0.5.5.** All 15 cases it reported were real;
+they are now tests (`tests/test_external_review.py`), with the edge cases around them
+(`tests/test_external_review_more.py`) and two checks of the statistics by enumeration
+(`tests/test_statistics_by_enumeration.py`).
+
+Fixes
+- **F2: "do not return JSON" is no longer read as a request for JSON.** Before, a correct
+  plain-text answer was flagged, and JSON mode could be VERIFIED against the instruction. A
+  negation about something else ("do not explain, return JSON") still leaves the request.
+- **Your `check=` raising on a re-run is no evidence, not a fail.** An error on the plain
+  retry made every change look better, so an identical answer could be VERIFIED. Now an error
+  on the plain retry stops the search, and a change with such a run is never verified. To
+  count an error as a fail, catch it in your check and return `False`.
+- **What was measured on the original answer no longer reaches its re-runs:** token
+  probabilities, the refusal field, tool and code check results. A re-run without
+  probabilities has no confidence score. In `evaluate(fix=N)`, a re-run on which a missed
+  metric cannot be scored is no evidence either.
+- F2 and `tool_call`: `NaN` and `Infinity` in tool arguments are reported as invalid JSON.
+
+Metrics
+- `recall` and `ndcg` count each gold passage once, so a passage retrieved twice (or two parts
+  of one gold passage) no longer raises recall, and nDCG never goes above 1. `precision` is
+  still the share of retrieved passages that are gold.
+- A gold passage of 20 characters or fewer matches a retrieved passage with the same text, and
+  a passage id of `0` is kept.
+- `tool_call` matches parallel calls to one tool in any order, one to one; `true` is not `1`;
+  integers are compared exactly.
+- `choice` takes the last stated answer whatever its form (`\boxed{B}` after "Answer: A",
+  "Correction: B"), and does not read "option A is wrong" as a choice.
+- `number` reads an exponent before punctuation ("4.2e1." is 42).
+- `f1`, `exact_match`, `contains` and `choice` with an empty list of references give no score
+  (`f1` raised `ValueError`, the others counted a miss).
+
 ## 0.5.5 (2026-12-25)
 
 **Security release: upgrade if you check calls whose schemas come from other people.** Four

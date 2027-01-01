@@ -40,8 +40,10 @@ whether the change beats a plain retry on this call.
   judge, only the live checks ran: pass `judge=...` (or set `GROQ_API_KEY` or
   `GEMINI_API_KEY`) so facts and premises are checked too.
 - **Your check raises on the original call:** you get a `CheckError` with your error
-  attached, because that is a bug in the check. If it raises on a re-run, that run counts
-  as a fail and the error is shown in `explain()`.
+  attached, because that is a bug in the check. If it raises on a re-run, that run is no
+  evidence either way (from 0.5.6): on the plain retry the search stops and `stopped` shows
+  the error, and a change with such a run is never verified. If an error means the answer is
+  bad, catch it in your check and return `False`.
 
 ## Your check is not a safety judge
 

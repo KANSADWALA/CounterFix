@@ -43,6 +43,11 @@ class Chunk(BaseModel):
     score: float | None = None
 
 
+def _id(*candidates: Any) -> str | None:
+    """The first id given. 0 is an id (vector stores number from it); None and "" are not."""
+    return next((str(c) for c in candidates if c is not None and c != ""), None)
+
+
 def _one(obj: Any) -> Chunk:
     if isinstance(obj, Chunk):
         return obj
@@ -50,9 +55,9 @@ def _one(obj: Any) -> Chunk:
         return Chunk(text=obj)
     if isinstance(obj, Mapping):
         text = obj.get("text") or obj.get("page_content") or obj.get("content") or ""
-        cid = obj.get("id") or (obj.get("metadata") or {}).get("id")
+        cid = _id(obj.get("id"), (obj.get("metadata") or {}).get("id"))
         score = obj.get("score")
-        return Chunk(text=str(text), id=None if cid is None else str(cid), score=score)
+        return Chunk(text=str(text), id=cid, score=score)
     node = getattr(obj, "node", None)  # LlamaIndex NodeWithScore
     if node is not None and hasattr(node, "get_content"):
         return Chunk(
@@ -62,8 +67,8 @@ def _one(obj: Any) -> Chunk:
         )
     if hasattr(obj, "page_content"):  # LangChain Document
         meta = getattr(obj, "metadata", None) or {}
-        cid = getattr(obj, "id", None) or meta.get("id") or meta.get("source")
-        return Chunk(text=obj.page_content, id=None if cid is None else str(cid))
+        cid = _id(getattr(obj, "id", None), meta.get("id"), meta.get("source"))
+        return Chunk(text=obj.page_content, id=cid)
     if hasattr(obj, "get_content"):  # LlamaIndex node without score
         return Chunk(text=obj.get_content(), id=getattr(obj, "node_id", None))
     raise TypeError(f"cannot read a retrieved passage from {type(obj).__name__}")
@@ -120,43 +125,52 @@ def _norm(text: str) -> str:
     return " ".join(text.lower().split())
 
 
-def grades(record: CallRecord) -> list[float] | None:
-    """Relevance of each retrieved chunk (0 = not relevant), from the gold labels, or None
-    when there are no labels. Labels match a chunk by id, or by text (a gold passage
-    contained in the chunk, or the chunk contained in it)."""
+def gold_grades(record: CallRecord) -> dict[str, float] | None:
+    """The gold labels as ``{id or passage text: grade}``, each label once; None without labels."""
     relevant = record.metadata.get(RELEVANT_KEY)
     if relevant is None:
         return None
-    graded: dict[str, float] = (
-        {str(k): float(v) for k, v in relevant.items()}
-        if isinstance(relevant, Mapping)
-        else {str(k): 1.0 for k in ([relevant] if isinstance(relevant, str) else relevant)}
-    )
+    if isinstance(relevant, Mapping):
+        return {str(k): float(v) for k, v in relevant.items()}
+    return {str(k): 1.0 for k in ([relevant] if isinstance(relevant, str) else relevant)}
+
+
+def gold_matches(record: CallRecord) -> list[dict[str, float]] | None:
+    """For each retrieved chunk, the gold labels it matches, with their grades; None when
+    there are no labels. A label matches by id, by the same text, or (over 20 characters, so
+    an id or a stray word does not count) by a gold passage contained in the chunk or the
+    chunk contained in it. Two chunks can match one label: a repeat, or two parts of it."""
+    graded = gold_grades(record)
+    if graded is None:
+        return None
+    chunks = chunks_of(record)
+    ids = {c.id for c in chunks}
     out = []
-    for chunk in chunks_of(record):
-        grade = 0.0
+    for chunk in chunks:
         if chunk.id is not None and chunk.id in graded:
-            grade = graded[chunk.id]
-        else:
-            text = _norm(chunk.text)
-            for key, g in graded.items():
-                k = _norm(key)
-                if len(k) > 20 and (k in text or (len(text) > 20 and text in k)):
-                    grade = max(grade, g)
-        out.append(grade)
+            out.append({chunk.id: graded[chunk.id]})
+            continue
+        text, found = _norm(chunk.text), {}
+        for key, g in graded.items():
+            k = _norm(key)
+            same = bool(k) and k == text and key not in ids
+            if same or (len(k) > 20 and (k in text or (len(text) > 20 and text in k))):
+                found[key] = g
+        out.append(found)
     return out
 
 
+def grades(record: CallRecord) -> list[float] | None:
+    """Relevance of each retrieved chunk (0 = not relevant), from the gold labels, or None
+    when there are no labels (see :func:`gold_matches`)."""
+    matches = gold_matches(record)
+    return None if matches is None else [max((0.0, *m.values())) for m in matches]
+
+
 def total_relevant(record: CallRecord) -> int | None:
-    """How many gold passages exist (recall's denominator)."""
-    relevant = record.metadata.get(RELEVANT_KEY)
-    if relevant is None:
-        return None
-    if isinstance(relevant, str):
-        return 1
-    if isinstance(relevant, Mapping):
-        return sum(1 for v in relevant.values() if float(v) > 0)
-    return len(list(relevant))
+    """How many different gold passages exist (recall's denominator)."""
+    graded = gold_grades(record)
+    return None if graded is None else sum(1 for g in graded.values() if g > 0)
 
 
 def gold_texts(record: CallRecord) -> list[str]:

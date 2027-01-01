@@ -40,7 +40,7 @@ _JSON_REQUESTS = [
         rf"(?:me\s+|back\s+)?{_ADJ}{_J}(?!\s+schema\b)",
         rf"\b(?:respond|reply|answer|return|output|format(?:ted)?)\b[^\n]{{0,60}}?"
         rf"\b(?:in|as|with)\s+{_ADJ}{_J}",
-        rf"{_IMPERATIVE}[^\n]*?(?:\bas\s+{_ADJ}{_J}|"
+        rf"{_IMPERATIVE}[^\n]{{0,500}}?(?:\bas\s+{_ADJ}{_J}|"
         rf"\b(?:in|into|using)\s+{_ADJ}json\s+(?:format|form|structure|shape)\b)",
         rf"\b(?:only|just|nothing\s+but)\s+{_ADJ}{_J}|\bjson\s+(?:object\s+|array\s+)?only\b",
         r"^\W*(?:in|as)\s+(?:valid\s+)?json\b",
@@ -51,10 +51,57 @@ _JSON_OUTPUT = re.compile(  # "the answer must be a JSON object", "Output format
     r"(?::|(?:must|should|has\s+to|needs\s+to|will|shall|in|as)\b)[^\n]{0,50}?" + _J,
     re.IGNORECASE,
 )
+# "Do not return JSON", "plain text, not JSON": a request turned down. A negation counts only
+# when it governs the JSON, so "do not explain, return JSON" is still a request.
+_NOT = r"(?:\b(?:not|never|cannot|dont|without)\b|n['\u2019]t\b|\binstead\s+of\b|\brather\s+than\b)"
+_NOT_VERB = re.compile(  # right before the verb
+    rf"{_NOT}\s+(?:(?:to|ever|just|only|simply|even|please|always)\s+)*"
+    rf"(?:{_IMPERATIVE}\s+(?:(?:me|back|with|in|as|using|it|or|nor)\s+)*)*$",
+    re.IGNORECASE,
+)
+_NOT_JSON = re.compile(  # between the verb and the JSON: "answer in text, not in JSON"
+    rf"{_NOT}\s+(?:(?:in|as|with|using|into)\s+)?{_ADJ}[`*\"']*$", re.IGNORECASE
+)
+_NOT_MODAL = re.compile(  # "the output must not be XML or JSON"
+    r"(?:\b(?:must|should|shall|will|can)\s+(?:not|never)|\bcannot|n['\u2019]t)\b", re.IGNORECASE
+)
+_NEAR = 120  # characters
+_BREAK = re.compile(r"[,;:]|\b(?:and|but|except|unless|only|than|outside)\b", re.IGNORECASE)
+
+
+def _turned_down(sentence: str, m: re.Match[str], *, output: bool = False) -> bool:
+    """Does a negation govern the JSON this request pattern matched?"""
+    end = m.start() + m.group().lower().rfind("json")
+    inside = sentence[max(m.start(), end - _NEAR) : end]  # only the words nearby can govern it
+    if _NOT_JSON.search(inside):
+        return True
+    clause = _BREAK.split(inside)[-1]
+    if output:
+        return _NOT_MODAL.search(clause) is not None
+    # "do not answer in prose but in JSON": the negation ends at the "but"
+    contrast = re.search(r"\b(?:but|except|unless|than)\b", inside, re.IGNORECASE)
+    before = sentence[max(0, m.start() - _NEAR) : m.start()]
+    return contrast is None and _NOT_VERB.search(before) is not None
+
+
+def _requested(
+    pattern: re.Pattern[str], sentence: str, output: bool = False
+) -> re.Match[str] | None:
+    """The first match that no negation turns down (looked for a bounded number of times, so
+    a long prompt that repeats itself stays cheap)."""
+    at = 0
+    for _ in range(20):
+        m = pattern.search(sentence, at)
+        if m is None or not _turned_down(sentence, m, output=output):
+            return m
+        at = m.start() + 1
+    return None
+
+
 _SENTENCES = re.compile(r"(?<=[.!?])\s+|\n+")
 _QUESTION = re.compile(
-    r"^\W*(?:what|why|how|when|which|who|where|is|are|does|do|did|has|have|should|can\s+i|"
-    r"could\s+i|can\s+we)\b|\?\W*$",
+    r"^\W*(?:what|why|how|when|which|who|where|is|are|does|do(?!\s+not\b)|did|has|have|"
+    r"should|can\s+i|could\s+i|can\s+we)\b|\?\W*$",
     re.IGNORECASE,
 )
 _POLITE = re.compile(r"^\W*(?:please\b|(?:can|could|would|will)\s+you\b)", re.IGNORECASE)
@@ -75,7 +122,7 @@ _ABOUT_CODE = re.compile(  # "a function that returns JSON", "explain how to out
 def _requests_json(sentence: str) -> bool:
     if "json" not in sentence.lower():
         return False
-    if _JSON_OUTPUT.search(sentence) and not _QUESTION.search(sentence):
+    if _requested(_JSON_OUTPUT, sentence, output=True) and not _QUESTION.search(sentence):
         return True
     polite = _POLITE.search(sentence)
     if (_QUESTION.search(sentence) and not polite) or _STATEMENT.search(sentence):
@@ -87,7 +134,9 @@ def _requests_json(sentence: str) -> bool:
         sentence = re.sub(r"\b(return|output|respond|answer|emit|produce)s\b", r"\1", sentence)
         sentence = re.sub(r"\breplies\b", "reply", sentence)
     for pattern in _JSON_REQUESTS:
-        if (m := pattern.search(sentence)) and (you or not _ABOUT_CODE.search(sentence[: m.end()])):
+        if (m := _requested(pattern, sentence)) and (
+            you or not _ABOUT_CODE.search(sentence[: m.end()])
+        ):
             return True
     return False
 
@@ -260,9 +309,13 @@ class FormatDetector:
             name = function.get("name", "?")
             raw = function.get("arguments")
             try:
-                args = json.loads(raw) if isinstance(raw, str) else raw
-            except (json.JSONDecodeError, RecursionError) as exc:
-                why = exc.msg if isinstance(exc, json.JSONDecodeError) else "nested too deeply"
+                args = strict_json(raw) if isinstance(raw, str) else raw
+            except (ValueError, RecursionError) as exc:
+                why = (
+                    "nested too deeply"
+                    if isinstance(exc, RecursionError)
+                    else getattr(exc, "msg", str(exc))
+                )
                 problems.append(
                     Evidence(
                         detector=self.name,

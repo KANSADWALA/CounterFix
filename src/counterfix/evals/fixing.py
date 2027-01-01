@@ -9,7 +9,7 @@ from counterfix.core.caller import DailyLimitError, ModelCaller
 from counterfix.core.config import Config
 from counterfix.core.detector import run_detectors
 from counterfix.core.diagnosis import Diagnosis, Evidence, Finding
-from counterfix.core.record import CallRecord, Message
+from counterfix.core.record import CallRecord, Message, task_metadata
 from counterfix.core.types import FailureType
 from counterfix.evals.metrics import Metric, MetricResult
 from counterfix.evals.results import FixTry, ItemFix
@@ -64,6 +64,7 @@ def fix_item(
     must_clear: set[FailureType] | None = None,
     on_run: Callable[[int, str], None] | None = None,
     alpha: float = 0.05,
+    first: Sequence[MetricResult] | None = None,
 ) -> ItemFix:
     """Search for a change that makes this item pass clearly more often than a plain
     retry (see :mod:`counterfix.fixes.verify`).
@@ -74,6 +75,9 @@ def fix_item(
     counts only when every metric passes and the live checks find nothing new; with
     ``must_clear`` (a flagged item, whose metrics already pass) those failure types must
     also be gone. ``on_run(calls, change)`` is called before each re-run (for progress).
+    ``first`` is the item's own scores, if you have them. A re-run on which a metric the item
+    missed gives no score (no token probabilities, say) is no evidence: no change is verified
+    on it, and if it is a plain retry the search stops.
     """
     from counterfix.core.budget import Budget, BudgetExceeded, CountedCaller
     from counterfix.detect import default_detectors
@@ -95,7 +99,13 @@ def fix_item(
     # Retrieval metrics read the passages a gold-passage change rewrites (C2): such a change
     # is scored only by the answer metrics, and only when one of them actually passed.
     answer_metrics = [i for i, m in enumerate(metrics) if not isinstance(m, _Retrieval)]
+    missed = {
+        i
+        for i, r in enumerate(score(record, reference, metrics) if first is None else first)
+        if r.passed is False
+    }
     base = [0, 0]
+    unscored: dict[int, str] = {}  # id of an attempt -> the metric one of its runs could not score
 
     def trial(
         attempt: FixTry,
@@ -123,12 +133,24 @@ def fix_item(
                 continue  # an unreadable run is not evidence either way
             finally:
                 result.calls = budget.model  # the calls really sent
-            new.metadata = {**record.metadata, **new.metadata, **attempt.metadata}
+            new.metadata = {**task_metadata(record.metadata), **new.metadata, **attempt.metadata}
             left = {f.failure_type for f in run_detectors(new, checks, Config()).model_failures}
             still = (must_clear or set()) & left
             results = score(new, reference, metrics)
+            blank = next((results[i].name for i in missed if results[i].passed is None), None)
+            if blank is not None and new.error is None:
+                unscored[id(attempt)] = blank
+                attempt.why_not.append(f"{blank} could not be scored")
+                if is_retry:
+                    break
             answered = not needs_answer or any(results[i].passed is True for i in answer_metrics)
-            if _passed(new, results) and left <= before and not still and answered:
+            if (
+                blank is None
+                and _passed(new, results)
+                and left <= before
+                and not still
+                and answered
+            ):
                 attempt.passed += 1
             else:
                 if not answered:
@@ -152,7 +174,9 @@ def fix_item(
             attempt.verified = not beatable(attempt.passed, attempt.observed, runs, at)
         else:
             attempt.p_value = p_value(base[0], base[1], attempt.passed, attempt.observed)
-            attempt.verified = attempt.passed > 0 and attempt.p_value <= at
+            attempt.verified = (
+                attempt.passed > 0 and attempt.p_value <= at and id(attempt) not in unscored
+            )
         return attempt
 
     result.retry = trial(
@@ -162,6 +186,9 @@ def fix_item(
         is_retry=True,
     )
     base[0], base[1] = result.retry.passed, result.retry.observed
+    if blank := unscored.get(id(result.retry)):
+        result.note = f"{blank} could not be scored on a plain retry, so no change can be compared"
+        return result
     if result.retry.verified:
         result.note = "a plain retry passes: the failure was not repeatable"
         return result

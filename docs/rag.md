@@ -52,7 +52,7 @@ numbered passages, then the question. A `--template` can place them with `{conte
 
 | Metric | Measures | Needs |
 | --- | --- | --- |
-| `hit`, `recall`, `precision`, `mrr`, `ndcg` (each also `@k`) | retrieval quality from gold labels (trec_eval definitions) | labels, no LLM |
+| `hit`, `recall`, `precision`, `mrr`, `ndcg` (each also `@k`) | retrieval quality from gold labels (trec_eval definitions; a gold passage retrieved twice counts once in `recall` and `ndcg`) | labels, no LLM |
 
 For judge-scored metrics (faithfulness, context precision and recall, answer relevancy),
 use [Ragas](https://docs.ragas.io) or [DeepEval](https://deepeval.com): counterfix can read

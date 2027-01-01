@@ -75,7 +75,7 @@ failure of the call remained, while the plain retry was scored on the first fail
 only. On simulated calls with two failures where no change helped, that called a change
 verified in up to 91% of searches, with the call still failing. Since the correction, the
 same simulations give 0%. Independent runs are assumed: when a model answers the same
-way every time (temperature 0, cached replies), six re-runs carry about as much
+way every time (temperature 0, a fixed seed, cached replies), six re-runs carry about as much
 information as one.
 
 ## What the result says
