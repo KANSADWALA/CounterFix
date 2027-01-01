@@ -96,6 +96,11 @@ def test_every_request_and_every_way_to_turn_it_down(ask: str) -> None:
             assert asks_for_json(f"Never {other} nor {ask}{end}") is False, (other, ask)
             for join in (". Do not", "; do not", ", and never", " and don't"):
                 assert asks_for_json(f"Do not {other}{join} {ask}{end}") is False, (other, ask)
+            for when in ("If it is short", "When you are not sure", "Unless told otherwise"):
+                prompt = f"{when}, do not {other} or {ask}{end}"
+                assert asks_for_json(prompt) is False, prompt
+                if "use JSON" not in ask:  # missed after "or", which claims nothing
+                    assert asks_for_json(f"{when}, guess or {ask}{end}") is True, (when, ask)
             assert asks_for_json(f"There is no need to {other.rstrip(',')}, or {ask}{end}") is False
         assert asks_for_json(f"Never, under any circumstances, {ask}{end}") is False
 

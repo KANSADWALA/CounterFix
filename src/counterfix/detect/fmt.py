@@ -81,6 +81,9 @@ _NOT_MODAL = re.compile(  # "the output must not be XML or JSON"
     re.IGNORECASE,
 )
 _NOUN = re.compile(r"(?:output|response|answer|reply|result|format)\b", re.IGNORECASE)
+_CONDITION = re.compile(  # "If you do not know, (guess or return JSON)": another clause
+    r"\b(?:if|when|unless|since|because|where)\b[^,]*,", re.IGNORECASE
+)
 # "don't forget to return JSON" asks for it; "if you are not sure return JSON" does too
 _ASIDE = re.compile(rf"({_NOT})\s*,[^,;:]{{1,60}},", re.IGNORECASE)  # "never, ever, (return)"
 _NO_SCOPE = re.compile(
@@ -102,7 +105,7 @@ def _governed(before: str) -> bool:
         return True
     clause = _CLAUSE.split(before)[-1]
     if re.search(r"\bn?or\b", clause, re.IGNORECASE):
-        clause = _LIST.split(before)[-1]
+        clause = _CONDITION.sub("", _LIST.split(before)[-1])
     return re.search(_NOT, clause, re.IGNORECASE) is not None and not _NO_SCOPE.search(clause)
 
 
