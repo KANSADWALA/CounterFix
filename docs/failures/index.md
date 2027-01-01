@@ -1,3 +1,8 @@
+---
+title: "14 types of LLM failure"
+description: "The 14 types of LLM failure CounterFix detects, from cut-off answers and broken JSON to hallucination, RAG misses, prompt injection and tool misuse."
+---
+
 # Failure types
 
 counterfix names the likely cause of a failed call as one of fourteen failure types. Each

@@ -1,3 +1,8 @@
+---
+title: "Debug failed DeepEval, Ragas and Promptfoo cases"
+description: "Find out why cases failed in DeepEval, Ragas or Promptfoo results, and test fixes for them against a plain retry."
+---
+
 # DeepEval, Ragas and Promptfoo
 
 Already testing with one of these? Keep doing so. Point counterfix at the results file

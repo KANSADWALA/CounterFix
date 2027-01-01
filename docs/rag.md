@@ -1,3 +1,8 @@
+---
+title: "RAG debugging: retriever or model?"
+description: "Debug a wrong RAG answer: find out whether the retriever missed the passage or the model ignored it, and test a fix."
+---
+
 # RAG evaluation
 
 When a RAG answer is wrong, counterfix says whether the **retriever** missed the passage

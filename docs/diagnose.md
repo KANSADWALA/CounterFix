@@ -1,3 +1,8 @@
+---
+title: "Diagnose a failed LLM call in Python"
+description: "Find out why an LLM call failed in Python: cut-off answers, broken JSON, hallucinations, ignored instructions and ten more failure types."
+---
+
 # Diagnose a call
 
 ```python

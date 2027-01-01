@@ -1,3 +1,8 @@
+---
+title: "Debug AI agents and tool calls"
+description: "Check LLM agents and tool calls in Python: unknown tools, wrong arguments, missing calls and loops."
+---
+
 # Agents and tool calls
 
 counterfix checks how a model uses tools, on a single call that offers tools and on a

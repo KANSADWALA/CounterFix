@@ -1,4 +1,9 @@
-# counterfix
+---
+title: "LLM debugging library for Python"
+description: "CounterFix is an open-source Python library for LLM debugging. It finds why a call failed and tests whether a fix really beats a plain retry."
+---
+
+# CounterFix: LLM debugging for Python
 
 **Find out why an LLM call failed, and whether a fix really beats a plain retry.**
 
