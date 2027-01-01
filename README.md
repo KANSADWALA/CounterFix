@@ -17,6 +17,7 @@ whether asking again would have worked just as well.
 pip install counterfix
 ```
 
+[Try the live demo](https://huggingface.co/spaces/ShubhamKansadwala/counterfix) ·
 [Documentation](https://kansadwala.github.io/CounterFix/) ·
 [Getting started](https://kansadwala.github.io/CounterFix/getting-started/) ·
 [How it works](https://kansadwala.github.io/CounterFix/concepts/) ·
