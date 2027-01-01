@@ -8,6 +8,7 @@ description: "CounterFix is an open-source Python library for LLM debugging. It 
 **Find out why an LLM call failed, and whether a fix really beats a plain retry.**
 
 [Install and first run](getting-started.md){ .md-button .md-button--primary }
+[Try the live demo](https://huggingface.co/spaces/ShubhamKansadwala/counterfix){ .md-button }
 [How it works](concepts.md){ .md-button }
 [Try it in Colab](https://colab.research.google.com/github/KANSADWALA/CounterFix/blob/main/examples/quickstart.ipynb){ .md-button }
 
