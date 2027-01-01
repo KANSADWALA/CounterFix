@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use counterfix in your work, please cite it as below."
+title: "counterfix"
+abstract: >-
+  A Python library that finds out why an LLM call failed and tests whether a change passes more
+  often than the same call re-run unchanged, with a one-sided Fisher exact test.
+type: software
+authors:
+  - family-names: "Kansadwala"
+    given-names: "Shubham"
+version: "0.5.6"
+date-released: "2027-01-01"
+license: MIT
+repository-code: "https://github.com/KANSADWALA/CounterFix"
+url: "https://kansadwala.github.io/CounterFix/"
+keywords:
+  - large language models
+  - reliability
+  - debugging
+  - root cause analysis
+  - statistical testing

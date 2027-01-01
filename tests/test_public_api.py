@@ -6,6 +6,8 @@ in the CHANGELOG."""
 from __future__ import annotations
 
 import importlib
+import re
+from pathlib import Path
 
 import pytest
 
@@ -129,3 +131,9 @@ def test_cli_entry_point_loads() -> None:
 
     (script,) = [ep for ep in entry_points(group="console_scripts") if ep.name == "counterfix"]
     assert callable(script.load())
+
+
+def test_the_citation_file_names_this_version() -> None:
+    root = Path(__file__).parent.parent
+    cited = re.search(r'^version: "(.+)"$', (root / "CITATION.cff").read_text("utf-8"), re.M)
+    assert cited and cited[1] == counterfix.__version__
