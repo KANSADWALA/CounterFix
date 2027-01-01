@@ -36,6 +36,8 @@ of F4 to F9 was not labelled) were closed in 0.5.3; the remaining limits are in
   check is not validated for serious harm.
 - [How it works](concepts.md#why-the-baseline-matters): the statistical test behind
   "verified".
+- An external review of 0.5.5 and three retests: every case they reported is now a test
+  (`tests/test_external_*.py`), fixed in 0.5.6.
 
 ## Contributing
 
