@@ -4,16 +4,17 @@ All notable changes to counterfix. Versions follow [semantic versioning](https:/
 
 ## 0.5.6 (2027-01-01)
 
-**Correctness patch from an external review of 0.5.5 and a retest of its fixes.** All the
+**Correctness patch from an external review of 0.5.5 and two retests of its fixes.** All the
 cases they reported were real; they are now tests (`tests/test_external_review.py`,
-`tests/test_external_retest.py`), with the edge cases around them
+`tests/test_external_retest.py`, `tests/test_external_retest_pr4.py`), with the edge cases around them
 (`tests/test_external_review_more.py`) and two checks of the statistics by enumeration
 (`tests/test_statistics_by_enumeration.py`).
 
 Fixes
 - **F2: "do not return JSON" is no longer read as a request for JSON.** Before, a correct
   plain-text answer was flagged, and JSON mode could be VERIFIED against the instruction. A
-  negation about something else ("do not explain, return JSON") still leaves the request.
+  negation about something else ("do not explain, return JSON") still leaves the request,
+  and "use JSON format for the answer" is read as one.
 - **Your `check=` raising on a re-run is no evidence, not a fail.** An error on the plain
   retry made every change look better, so an identical answer could be VERIFIED. Now an error
   on the plain retry stops the search, and a change with such a run is never verified. To

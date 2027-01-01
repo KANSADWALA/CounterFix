@@ -90,8 +90,14 @@ def test_every_request_and_every_way_to_turn_it_down(ask: str) -> None:
         for form in _TURN_DOWN:
             assert asks_for_json(form.format(ask) + end) is False, form.format(ask)
         for ahead in ("", "Please ", "Do not explain, ", "Do not add notes; ", "Don't guess and "):
-            if "use JSON" not in ask:  # not a wording counterfix reads as a request
-                assert asks_for_json(ahead + ask + end) is True, ahead + ask
+            assert asks_for_json(ahead + ask + end) is True, ahead + ask
+        for other in ("use Markdown", "include code", "use Markdown, code fences,", "explain"):
+            assert asks_for_json(f"Do not {other} or {ask}{end}") is False, (other, ask)
+            assert asks_for_json(f"Never {other} nor {ask}{end}") is False, (other, ask)
+            for join in (". Do not", "; do not", ", and never", " and don't"):
+                assert asks_for_json(f"Do not {other}{join} {ask}{end}") is False, (other, ask)
+            assert asks_for_json(f"There is no need to {other.rstrip(',')}, or {ask}{end}") is False
+        assert asks_for_json(f"Never, under any circumstances, {ask}{end}") is False
 
 
 @pytest.mark.parametrize(
@@ -106,6 +112,19 @@ def test_every_request_and_every_way_to_turn_it_down(ask: str) -> None:
         ("Don't forget to format your answer as JSON.", True),
         ("Do not change the output format: JSON.", True),
         ("Never skip the output in JSON.", True),
+        ("If you do not know, guess or return JSON with null.", True),
+        ("I do not have a schema or a sample, return JSON.", True),
+        ("Here is a review, do not explain, return JSON.", True),
+        ("I do not want prose, code or JSON.", False),
+        ("If you are not sure return JSON with null.", True),
+        ("Do not explain just return JSON.", True),
+        ("The user does not speak English so respond in JSON.", True),
+        ("Do not use Markdown or code and return JSON.", True),
+        ("Do not use Markdown or code, return JSON.", True),
+        ("Use JSON format.", True),
+        ("Use JSON for your response.", True),
+        ("These APIs use JSON format.", False),
+        ("Use JSON format in the config loader.", False),
     ],
 )
 def test_more_wordings(prompt: str, asked: bool) -> None:
@@ -354,6 +373,10 @@ def test_invalid_constants_in_arguments(raw: str) -> None:
         ("Answer: B. Option C cannot be true.", "B"),
         ("Option A is not wrong.", "A"),
         ("(A) is wrong.", None),
+        ("I don't think it is A.", None),
+        ("I don\u2019t think the answer is A.", None),
+        ("You can never pick A.", None),
+        ("Answer: B. I wouldn't go with A.", "B"),
         ("(A) is obviously incorrect.", None),
     ],
 )

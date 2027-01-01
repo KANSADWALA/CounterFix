@@ -34,15 +34,17 @@ _CORRECTED = re.compile(  # "Correction: B", "Actually, it is B", "No, it should
 )
 # "Option A is wrong", "not option A", "rule out (A)" name a letter without choosing it
 _RULED_OUT = re.compile(
-    r"[\)\]\*]*\s+(?:(?:is|was|looks|seems)(?:n['\u2019]t|\s+not)\b(?!\s+(?:wrong|incorrect|false))|"
+    r"[\)\]\*\}]*\s+(?:(?:is|was|looks|seems)(?:n['\u2019]t|\s+not)\b(?!\s+(?:wrong|incorrect|false))|"
     r"(?:is|was|looks|seems|must\s+be)\s+(?:(?!not\b|right\b|correct\b)\w+\s+){0,2}"
     r"(?:wrong|incorrect|false|ruled\s+out|eliminated)\b|"
     r"(?:cannot|can['\u2019]t|can\s+not)\s+be\b)",
     re.IGNORECASE,
 )
 _RULING_OUT = re.compile(
-    r"\b(?:not|n['\u2019]t|eliminat(?:e|es|ing)|rul(?:e|es|ing)\s+out|exclud(?:e|es|ing)|"
-    r"reject(?:s|ing)?)\s+(?:(?:option|choice|answer)\s+)?[\(\[\*]*$",
+    r"(?:\b(?:not|never|cannot|eliminat(?:e|es|ing)|rul(?:e|es|ing)\s+out|exclud(?:e|es|ing)|"
+    r"reject(?:s|ing)?)|n['\u2019]t)\s+"
+    r"(?:(?:choose|pick|select|go\s+with|think|believe)\s+(?:that\s+)?(?:(?:it|the)\s+)?)?"
+    r"(?:(?:option|choice|answer)\s+)?[\(\[\*]*$",
     re.IGNORECASE,
 )
 
