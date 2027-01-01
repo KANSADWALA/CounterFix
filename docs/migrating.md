@@ -7,6 +7,8 @@ Correctness fixes; no public name was added or removed. What can change for you:
 * **A `check=` that raises on a re-run** no longer counts as a fail. On the plain retry it
   stops the search, and a change with such a run is never verified. If your check raises on
   bad answers (a `json.loads`, say), catch the error and return `False`.
+* **`evaluate(fix=N)`** no longer verifies a change when a metric that scored the original
+  answer (say `confidence:0.5`) cannot score a re-run that otherwise passes.
 * **Scores can move.** `recall` and `ndcg` count each gold passage once; `tool_call`,
   `choice` and `number` read some answers differently (see the CHANGELOG); an empty list of
   references gives no score instead of a miss.

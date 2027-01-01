@@ -710,13 +710,11 @@ def fix(
                     ok = False
                     problem = redact(f"your check raised {type(exc).__name__}: {exc}")[:200]
                     note(attempt, "your_check", problem)
-                    if left <= before:
-                        # the check broke, not the answer: no evidence either way, as with a
-                        # judge error. Only a new failure still makes it a plain fail.
-                        unchecked[id(attempt)] = unchecked.get(id(attempt), 0) + 1
-                        if is_retry:
-                            retry_unchecked.append(problem)
-                            break
+                    # the check broke, not the answer: no evidence, as with a judge error
+                    unchecked[id(attempt)] = unchecked.get(id(attempt), 0) + 1
+                    if is_retry:
+                        retry_unchecked.append(problem)
+                        break
                 else:
                     if not ok:
                         note(attempt, "your_check", "your check failed")

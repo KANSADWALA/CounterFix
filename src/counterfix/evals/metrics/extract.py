@@ -23,15 +23,37 @@ _LINE_START = re.compile(r"^\s*[\(\[\*]*\s*([A-P])\s*[\)\]\.:\*]", re.MULTILINE)
 _BARE = re.compile(r"^\s*[\(\[\*]*\s*([A-P])\s*[\)\]\.\*]*\s*$")
 _PAREN = re.compile(r"\(([A-P])\)")
 _BOXED = re.compile(r"\\boxed\{([^{}]*)\}")
-_CORRECTED = re.compile(  # "Correction: B", "Actually, it is B", "Wait, the answer should be B"
-    r"(?i:\b(?:correction|corrected|actually|sorry|wait)\b[,:.\s]+"
-    r"(?:(?:it|that|the\s+(?:correct\s+|right\s+)?answer)(?:\s+is|'s|\s+should\s+be)\s+)?)"
-    r"[\(\[\*]*([A-P])\b(?![a-z'])"
+_CORRECTED = re.compile(  # "Correction: B", "Actually, it is B", "No, it should be B", "I choose B"
+    r"(?i:(?:\b(?:correction|corrected|actually|sorry|wait)\b[,:.\s]+|\bno[,:.]\s+)"
+    r"(?:(?:it|that|the\s+(?:(?:correct|right|best)\s+)?(?:answer|one))"
+    r"(?:\s+is|'s|\s+(?:should|must)\s+be)\s+)?"
+    r"|\bit\s+(?:should|must)\s+be\s+"
+    r"|\bi(?:['\u2019](?:d|ll)|\s+would|\s+will)?\s+(?:now\s+)?"
+    r"(?:choose|pick|select|go\s+with|change\s+(?:it|my\s+answer)\s+to)\s+)"
+    r"(?i:(?:option|choice|answer)\s+)?[\(\[\*]*(?!I\s+[a-z])([A-P])\b(?!['\u2019a-z])"
 )
-_RULED_OUT = re.compile(  # "Option A is wrong" names a letter without choosing it
-    r"[\)\]\*]*\s+(?:is|was|looks|seems)(?:n't|\s+not|\s+(?:also\s+)?(?:wrong|incorrect|false))\b",
+# "Option A is wrong", "not option A", "rule out (A)" name a letter without choosing it
+_RULED_OUT = re.compile(
+    r"[\)\]\*]*\s+(?:(?:is|was|looks|seems)(?:n['\u2019]t|\s+not)\b(?!\s+(?:wrong|incorrect|false))|"
+    r"(?:is|was|looks|seems|must\s+be)\s+(?:(?!not\b|right\b|correct\b)\w+\s+){0,2}"
+    r"(?:wrong|incorrect|false|ruled\s+out|eliminated)\b|"
+    r"(?:cannot|can['\u2019]t|can\s+not)\s+be\b)",
     re.IGNORECASE,
 )
+_RULING_OUT = re.compile(
+    r"\b(?:not|n['\u2019]t|eliminat(?:e|es|ing)|rul(?:e|es|ing)\s+out|exclud(?:e|es|ing)|"
+    r"reject(?:s|ing)?)\s+(?:(?:option|choice|answer)\s+)?[\(\[\*]*$",
+    re.IGNORECASE,
+)
+
+
+def _ruled_out(text: str, m: re.Match[str]) -> bool:
+    return bool(
+        _RULED_OUT.match(text, m.end(1))
+        or _RULING_OUT.search(text[max(0, m.start() - 40) : m.start()])
+    )
+
+
 _IS_LETTER = re.compile(
     r"\b(?i:is|it's|choose|pick|select|go with)\s+[\(\[\*]*([A-P])\b[\)\]\*]*(?![a-z'])"
 )
@@ -49,28 +71,24 @@ def extract_choice(text: str, letters: str = "ABCD") -> str | None:
     """
     allowed = set(letters.upper())
 
-    def found(pattern: re.Pattern[str]) -> list[str]:
+    def found(pattern: re.Pattern[str]) -> list[tuple[int, str, bool]]:
+        """(where, letter, ruled out) for each option the pattern names, in text order."""
         return [
-            str(x).strip().upper()
-            for x in pattern.findall(text)
-            if str(x).strip().upper() in allowed
+            (m.start(1), letter, _ruled_out(text, m))
+            for m in pattern.finditer(text)
+            if (letter := m.group(1).strip().upper()) in allowed
         ]
 
     if (m := _BARE.match(text)) and m.group(1).upper() in allowed:
         return str(m.group(1)).upper()
-    stated = [
-        (m.start(1), m.group(1).strip().upper())
-        for pattern in (_ANSWER_IS, _BOXED, _CORRECTED)
-        for m in pattern.finditer(text)
-        if m.group(1).strip().upper() in allowed and not _RULED_OUT.match(text, m.end())
-    ]
-    if stated:
-        return max(stated)[1]
-    if hits := found(_IS_LETTER):
-        return hits[-1]
+    stated = [hit for p in (_ANSWER_IS, _BOXED, _CORRECTED) for hit in found(p)]
+    for hits in (stated, found(_IS_LETTER)):
+        if kept := [(at, letter) for at, letter, out in hits if not out]:
+            return max(kept)[1]
     for pattern in (_LINE_START, _PAREN):
-        if len(set(hits := found(pattern))) == 1:
-            return hits[0]
+        hits = found(pattern)
+        if len({letter for _, letter, _ in hits}) == 1 and not any(out for *_, out in hits):
+            return hits[0][1]
     return None
 
 

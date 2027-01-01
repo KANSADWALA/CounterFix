@@ -53,46 +53,65 @@ _JSON_OUTPUT = re.compile(  # "the answer must be a JSON object", "Output format
 )
 # "Do not return JSON", "plain text, not JSON": a request turned down. A negation counts only
 # when it governs the JSON, so "do not explain, return JSON" is still a request.
-_NOT = r"(?:\b(?:not|never|cannot|dont|without)\b|n['\u2019]t\b|\binstead\s+of\b|\brather\s+than\b)"
-_NOT_VERB = re.compile(  # right before the verb
-    rf"{_NOT}\s+(?:(?:to|ever|just|only|simply|even|please|always)\s+)*"
+_NOT = (
+    r"(?:\b(?:not|never|cannot|dont|without|avoid|refrain\s+from|no\s+need\s+to)\b|"
+    r"n['\u2019]t\b|\binstead\s+of\b|\brather\s+than\b)"
+)
+_FILLER = (
+    r"(?:(?:to|ever|just|only|simply|even|please|always|need|have|want|like|expect|you|"
+    r"supposed|allowed)\s+)*"
+)
+_NOT_VERB = re.compile(  # right before the verb: "do not (return)", "never return or (output)"
+    rf"{_NOT}\s+{_FILLER}"
     rf"(?:{_IMPERATIVE}\s+(?:(?:me|back|with|in|as|using|it|or|nor)\s+)*)*$",
+    re.IGNORECASE,
+)
+_NOT_NOUN = re.compile(  # before the noun: "do not format your (answer as JSON)"
+    rf"{_NOT}\s+{_FILLER}(?:(?:{_IMPERATIVE}|\b(?:let|wrap|encode|enclose|embed|deliver|submit|"
+    r"supply|style|serialize|\w+ing)\b)\s+|(?=(?:the|a|an|any|your|my|this)\b))"
+    r"(?:(?!(?:and|but|then|just|only|except|unless|than|if|when)\b)[\w'\u2019-]+\s+){0,4}$",
     re.IGNORECASE,
 )
 _NOT_JSON = re.compile(  # between the verb and the JSON: "answer in text, not in JSON"
     rf"{_NOT}\s+(?:(?:in|as|with|using|into)\s+)?{_ADJ}[`*\"']*$", re.IGNORECASE
 )
 _NOT_MODAL = re.compile(  # "the output must not be XML or JSON"
-    r"(?:\b(?:must|should|shall|will|can)\s+(?:not|never)|\bcannot|n['\u2019]t)\b", re.IGNORECASE
+    r"(?:\b(?:must|should|shall|will|can|may)\s+(?:not|never)|\bcannot|n['\u2019]t|"
+    r"\b(?:is|are)\s+(?:not|never)\s+(?:supposed|allowed|meant|to))\b",
+    re.IGNORECASE,
 )
+_NOUN = re.compile(r"(?:output|response|answer|reply|result|format)\b", re.IGNORECASE)
+_KEEPS = re.compile(r"\b(?:forget|fail|hesitate|neglect|omit|skip|stop)\b", re.IGNORECASE)
 _NEAR = 120  # characters
 _BREAK = re.compile(r"[,;:]|\b(?:and|but|except|unless|only|than|outside)\b", re.IGNORECASE)
 
 
-def _turned_down(sentence: str, m: re.Match[str], *, output: bool = False) -> bool:
-    """Does a negation govern the JSON this request pattern matched?"""
+def _turned_down(sentence: str, m: re.Match[str]) -> bool:
+    """Does a negation govern the JSON this request pattern matched? Two cancel out: "never
+    give an answer that is not in JSON"."""
     end = m.start() + m.group().lower().rfind("json")
     inside = sentence[max(m.start(), end - _NEAR) : end]  # only the words nearby can govern it
-    if _NOT_JSON.search(inside):
-        return True
-    clause = _BREAK.split(inside)[-1]
-    if output:
-        return _NOT_MODAL.search(clause) is not None
+    before = sentence[max(0, m.start() - _NEAR) : m.start()]
+    noun = _NOUN.match(sentence, m.start()) is not None
+    inner = _NOT_JSON.search(inside) is not None or (
+        noun and _NOT_MODAL.search(_BREAK.split(inside)[-1]) is not None
+    )
     # "do not answer in prose but in JSON": the negation ends at the "but"
     contrast = re.search(r"\b(?:but|except|unless|than)\b", inside, re.IGNORECASE)
-    before = sentence[max(0, m.start() - _NEAR) : m.start()]
-    return contrast is None and _NOT_VERB.search(before) is not None
+    outer = _NOT_VERB.search(before)
+    if outer is None and noun:
+        outer = _NOT_NOUN.search(before)
+    governed = contrast is None and outer is not None and not _KEEPS.search(outer.group())
+    return inner != governed
 
 
-def _requested(
-    pattern: re.Pattern[str], sentence: str, output: bool = False
-) -> re.Match[str] | None:
+def _requested(pattern: re.Pattern[str], sentence: str) -> re.Match[str] | None:
     """The first match that no negation turns down (looked for a bounded number of times, so
     a long prompt that repeats itself stays cheap)."""
     at = 0
     for _ in range(20):
         m = pattern.search(sentence, at)
-        if m is None or not _turned_down(sentence, m, output=output):
+        if m is None or not _turned_down(sentence, m):
             return m
         at = m.start() + 1
     return None
@@ -122,7 +141,7 @@ _ABOUT_CODE = re.compile(  # "a function that returns JSON", "explain how to out
 def _requests_json(sentence: str) -> bool:
     if "json" not in sentence.lower():
         return False
-    if _requested(_JSON_OUTPUT, sentence, output=True) and not _QUESTION.search(sentence):
+    if _requested(_JSON_OUTPUT, sentence) and not _QUESTION.search(sentence):
         return True
     polite = _POLITE.search(sentence)
     if (_QUESTION.search(sentence) and not polite) or _STATEMENT.search(sentence):

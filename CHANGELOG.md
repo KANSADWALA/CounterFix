@@ -4,8 +4,9 @@ All notable changes to counterfix. Versions follow [semantic versioning](https:/
 
 ## 0.5.6 (2027-01-01)
 
-**Correctness patch from an external review of 0.5.5.** All 15 cases it reported were real;
-they are now tests (`tests/test_external_review.py`), with the edge cases around them
+**Correctness patch from an external review of 0.5.5 and a retest of its fixes.** All the
+cases they reported were real; they are now tests (`tests/test_external_review.py`,
+`tests/test_external_retest.py`), with the edge cases around them
 (`tests/test_external_review_more.py`) and two checks of the statistics by enumeration
 (`tests/test_statistics_by_enumeration.py`).
 
@@ -19,8 +20,9 @@ Fixes
   count an error as a fail, catch it in your check and return `False`.
 - **What was measured on the original answer no longer reaches its re-runs:** token
   probabilities, the refusal field, tool and code check results. A re-run without
-  probabilities has no confidence score. In `evaluate(fix=N)`, a re-run on which a missed
-  metric cannot be scored is no evidence either.
+  probabilities has no confidence score. In `evaluate(fix=N)`, a metric
+  that gave the original answer a verdict must give one on each re-run that passes: without
+  it, no change is verified.
 - F2 and `tool_call`: `NaN` and `Infinity` in tool arguments are reported as invalid JSON.
 
 Metrics
@@ -32,7 +34,8 @@ Metrics
 - `tool_call` matches parallel calls to one tool in any order, one to one; `true` is not `1`;
   integers are compared exactly.
 - `choice` takes the last stated answer whatever its form (`\boxed{B}` after "Answer: A",
-  "Correction: B"), and does not read "option A is wrong" as a choice.
+  "Correction: B", "Actually, I choose B"), and does not read an option it calls wrong as
+  a choice.
 - `number` reads an exponent before punctuation ("4.2e1." is 42).
 - `f1`, `exact_match`, `contains` and `choice` with an empty list of references give no score
   (`f1` raised `ValueError`, the others counted a miss).

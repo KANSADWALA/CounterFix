@@ -75,9 +75,9 @@ def fix_item(
     counts only when every metric passes and the live checks find nothing new; with
     ``must_clear`` (a flagged item, whose metrics already pass) those failure types must
     also be gone. ``on_run(calls, change)`` is called before each re-run (for progress).
-    ``first`` is the item's own scores, if you have them. A re-run on which a metric the item
-    missed gives no score (no token probabilities, say) is no evidence: no change is verified
-    on it, and if it is a plain retry the search stops.
+    ``first`` is the item's own scores, if you have them. A re-run that would pass, except that
+    a metric with a verdict on the item has none now (no token probabilities, say), is no
+    evidence: no change is verified on it, and if it is a plain retry the search stops.
     """
     from counterfix.core.budget import Budget, BudgetExceeded, CountedCaller
     from counterfix.detect import default_detectors
@@ -99,10 +99,10 @@ def fix_item(
     # Retrieval metrics read the passages a gold-passage change rewrites (C2): such a change
     # is scored only by the answer metrics, and only when one of them actually passed.
     answer_metrics = [i for i, m in enumerate(metrics) if not isinstance(m, _Retrieval)]
-    missed = {
+    gates = {
         i
         for i, r in enumerate(score(record, reference, metrics) if first is None else first)
-        if r.passed is False
+        if r.passed is not None
     }
     base = [0, 0]
     unscored: dict[int, str] = {}  # id of an attempt -> the metric one of its runs could not score
@@ -137,20 +137,15 @@ def fix_item(
             left = {f.failure_type for f in run_detectors(new, checks, Config()).model_failures}
             still = (must_clear or set()) & left
             results = score(new, reference, metrics)
-            blank = next((results[i].name for i in missed if results[i].passed is None), None)
-            if blank is not None and new.error is None:
+            answered = not needs_answer or any(results[i].passed is True for i in answer_metrics)
+            blank = next((results[i].name for i in sorted(gates) if results[i].passed is None), "")
+            good = _passed(new, results) and left <= before and not still and answered
+            if good and blank:
                 unscored[id(attempt)] = blank
                 attempt.why_not.append(f"{blank} could not be scored")
                 if is_retry:
                     break
-            answered = not needs_answer or any(results[i].passed is True for i in answer_metrics)
-            if (
-                blank is None
-                and _passed(new, results)
-                and left <= before
-                and not still
-                and answered
-            ):
+            elif good:
                 attempt.passed += 1
             else:
                 if not answered:

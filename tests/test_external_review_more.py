@@ -71,6 +71,47 @@ def test_a_negation_about_something_else_keeps_the_request(prompt: str) -> None:
     assert asks_for_json(prompt) is True
 
 
+_TURN_DOWN = [
+    "Do not {}", "Don't {}", "Don\u2019t {}", "Please do not {}", "Never {}", "You must not {}",
+    "You should never {}", "You do not need to {}", "There is no need to {}", "Be sure not to {}",
+    "I do not want you to {}", "Please don't ever {}",
+]  # fmt: skip
+_ASKS = [
+    "return JSON", "output JSON", "output in JSON", "answer in JSON", "respond in JSON",
+    "reply as JSON", "respond with JSON", "format your answer as JSON", "give the answer in JSON",
+    "write your whole response in JSON", "format the output as JSON", "return the result as JSON",
+    "use JSON format for the answer", "give me the final answer in valid JSON",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("ask", _ASKS)
+def test_every_request_and_every_way_to_turn_it_down(ask: str) -> None:
+    for end in (".", "!", ". Use plain text."):
+        for form in _TURN_DOWN:
+            assert asks_for_json(form.format(ask) + end) is False, form.format(ask)
+        for ahead in ("", "Please ", "Do not explain, ", "Do not add notes; ", "Don't guess and "):
+            if "use JSON" not in ask:  # not a wording counterfix reads as a request
+                assert asks_for_json(ahead + ask + end) is True, ahead + ask
+
+
+@pytest.mark.parametrize(
+    ("prompt", "asked"),
+    [
+        ("The output should not be in JSON.", False),
+        ("The answer is not supposed to be in JSON.", False),
+        ("I do not want the answer in JSON.", False),
+        ("Do not wrap your answer in JSON.", False),
+        ("Avoid formatting your answer in JSON.", False),
+        ("Never give an answer that is not in JSON.", True),
+        ("Don't forget to format your answer as JSON.", True),
+        ("Do not change the output format: JSON.", True),
+        ("Never skip the output in JSON.", True),
+    ],
+)
+def test_more_wordings(prompt: str, asked: bool) -> None:
+    assert asks_for_json(prompt) is asked
+
+
 def test_a_long_prompt_full_of_negations_stays_cheap() -> None:
     start = time.perf_counter()
     assert asks_for_json("do not return JSON or " * 5000) is False
@@ -180,6 +221,25 @@ def test_a_missed_metric_that_cannot_be_scored_again_is_no_evidence() -> None:
     assert done.fix is None and "could not be scored" in done.note
 
 
+@pytest.mark.parametrize("whole", [True, False])
+def test_a_passing_gate_that_cannot_be_scored_again(whole: bool) -> None:
+    """A metric the item passed must keep its verdict too. A plain retry that fails another
+    metric anyway is a fail, so the search goes on; one that would pass stops it."""
+    fine = {"n": 1, "mean": -0.01, "min": -0.01, "lowest": []}
+    rec = _cut_off(metadata={"logprobs": fine})
+    found = Finding(
+        failure_type=FailureType.TRUNCATION,
+        confidence=0.9,
+        evidence=[Evidence(detector="truncation", detail="cut")],
+    )
+    metrics = [get_metric("confidence:0.5"), get_metric("exact_match")]
+    done = fix_item(
+        rec, "complete", metrics, Diagnosis(record_id=rec.id, findings=[found]), _Model(whole)
+    )
+    assert done.fix is None
+    assert bool(done.tried) is not whole
+
+
 # --- retrieval ---
 
 
@@ -285,9 +345,19 @@ def test_invalid_constants_in_arguments(raw: str) -> None:
         ("The answer is B. Option A is incorrect.", "B"),
         ("Answer: B. The symbol for carbon is C.", "B"),
         ("Answer: B. Actually, a good question.", "B"),
+        ("Answer: A. No, it should be B.", "B"),
+        ("Answer: A. I'll change my answer to (C).", "C"),
+        ("Answer: B. No A or C fits.", "B"),
+        ("Answer: B, not option A.", "B"),
+        ("Answer: B. We can rule out option C.", "B"),
+        ("Answer: B. Option (A) isn't right.", "B"),
+        ("Answer: B. Option C cannot be true.", "B"),
+        ("Option A is not wrong.", "A"),
+        ("(A) is wrong.", None),
+        ("(A) is obviously incorrect.", None),
     ],
 )
-def test_the_last_commitment_wins(text: str, letter: str) -> None:
+def test_the_last_commitment_wins(text: str, letter: str | None) -> None:
     assert extract_choice(text) == letter
 
 
