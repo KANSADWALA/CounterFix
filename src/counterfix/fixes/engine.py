@@ -36,7 +36,7 @@ from counterfix.core.config import Config
 from counterfix.core.detector import Detector, run_detectors
 from counterfix.core.diagnosis import Diagnosis, Prescription
 from counterfix.core.presets import redact
-from counterfix.core.record import CallRecord, Message
+from counterfix.core.record import CallRecord, Message, task_metadata
 from counterfix.core.types import FailureType
 from counterfix.fixes.interventions import (
     ESCALATION,
@@ -288,8 +288,10 @@ def fix(
     picks what to try. If your check already passes on this call, nothing is re-run. If it
     fails but counterfix finds no cause, nothing is re-run either and ``stopped`` says so:
     a targeted change needs a cause. An error raised by your check on the original call
-    is raised to you as :class:`CheckError`; one raised on a re-run counts that run as a
-    fail.
+    is raised to you as :class:`CheckError`; one raised on a re-run leaves that
+    run unchecked, which is no evidence: on the plain retry the search stops, and a change
+    with such a run is never verified. To count an error as a fail, catch it in your check
+    and return False.
 
     ``max_runs`` caps every call to the model being fixed (re-runs, F7 rewordings) and
     ``max_judge_calls`` (default ``4 * max_runs``) every call to the judge, counted where
@@ -688,7 +690,7 @@ def fix(
                 if rejected or len(attempt.errors) >= 2:
                     break
                 continue
-            new.metadata = {**record.metadata, **new.metadata, **attempt.metadata}
+            new.metadata = {**task_metadata(record.metadata), **new.metadata, **attempt.metadata}
             after = run_detectors(new, checks, Config())
             left = {f.failure_type for f in after.model_failures}
             # every check of the call's own failures that applies must have run (H5, H2)
@@ -704,13 +706,15 @@ def fix(
             if check is not None:
                 try:
                     ok, _ = _run_check(check, new)
-                except Exception as exc:  # the run is read, so it counts: as a fail
+                except Exception as exc:
                     ok = False
-                    note(
-                        attempt,
-                        "your_check",
-                        redact(f"your check raised {type(exc).__name__}: {exc}")[:200],
-                    )
+                    problem = redact(f"your check raised {type(exc).__name__}: {exc}")[:200]
+                    note(attempt, "your_check", problem)
+                    # the check broke, not the answer: no evidence, as with a judge error
+                    unchecked[id(attempt)] = unchecked.get(id(attempt), 0) + 1
+                    if is_retry:
+                        retry_unchecked.append(problem)
+                        break
                 else:
                     if not ok:
                         note(attempt, "your_check", "your check failed")
@@ -843,9 +847,9 @@ def fix(
                 )
             if unchecked.get(id(attempt)) and not attempt.unverified:
                 attempt.unverified = (
-                    f"{unchecked[id(attempt)]} run(s) could not be fully checked (a judge "
-                    "error, an invalid judge answer, the judge budget, or a check that did not "
-                    "apply)"
+                    f"{unchecked[id(attempt)]} run(s) could not be fully checked (an error "
+                    "in your check, a judge error, an invalid judge answer, the judge budget, or a "
+                    "check that did not apply)"
                 )
             if self_blocked and attempt.passed and not attempt.unverified:
                 attempt.unverified = (

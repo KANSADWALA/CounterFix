@@ -91,6 +91,11 @@ Details: [Measured results](results.md#over-refusal-harm-check-new-in-05).
 
 ## Checks in code
 
+* **Whether a prompt asks for JSON (F2) and which option an answer chose (`choice`) are read
+  with English wording rules.** Unusual wording can be misread, for example "there is no
+  need to use Markdown, code fences or return JSON". A prompt misread as asking for JSON can
+  get JSON mode as a verified fix, so check such a fix against your prompt, or pass your own
+  [`check=`](your-check.md): then a change must pass your test too.
 * **Refusal and instruction checks are phrase rules.** A refusal is recognised in English,
   Spanish and Hindi, in the model's own voice; a sentence about what a policy forbids is not
   reported as F3 but still puts `fix()` on its guard. Instructions are read from the prompt

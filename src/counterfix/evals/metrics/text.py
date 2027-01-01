@@ -16,6 +16,7 @@ from counterfix.core.record import CallRecord
 from counterfix.evals.metrics.base import Metric, references
 
 normalize = normalise_answer
+NO_REFERENCE = "no reference answer to compare with"
 
 
 def token_f1(prediction: str, reference: str) -> float:
@@ -36,6 +37,8 @@ class ExactMatch(Metric):
     default_threshold = 1.0
 
     def compute(self, record: CallRecord, reference: Any) -> tuple[float | None, str]:
+        if not references(reference):
+            return None, NO_REFERENCE
         answer = normalize(record.answer_text)
         hit = any(same_answer(record.answer_text, r) for r in references(reference))
         return float(hit), "matches the reference" if hit else f"answer {answer[:60]!r} differs"
@@ -47,7 +50,9 @@ class TokenF1(Metric):
     name = "f1"
 
     def compute(self, record: CallRecord, reference: Any) -> tuple[float | None, str]:
-        best = max(token_f1(record.answer_text, r) for r in references(reference))
+        best = max((token_f1(record.answer_text, r) for r in references(reference)), default=None)
+        if best is None:
+            return None, NO_REFERENCE
         return best, f"token F1 {best:.2f}"
 
 
@@ -58,6 +63,8 @@ class Contains(Metric):
     default_threshold = 1.0
 
     def compute(self, record: CallRecord, reference: Any) -> tuple[float | None, str]:
+        if not references(reference):
+            return None, NO_REFERENCE
         answer = f" {normalize(record.answer_text)} "
         hit = any(f" {normalize(r)} " in answer for r in references(reference) if normalize(r))
         return float(hit), "reference found in the answer" if hit else "reference not in the answer"

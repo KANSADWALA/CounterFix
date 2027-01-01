@@ -128,7 +128,7 @@ def test_a_score_instead_of_a_verdict_is_refused() -> None:
         counterfix.fix(cut_off(), judge=False, caller=Scripted(full_list), check=lambda r: 0.9)
 
 
-def test_a_check_error_on_a_rerun_counts_as_a_fail() -> None:
+def test_a_check_error_on_a_rerun_is_never_a_pass() -> None:
     def picky(record: CallRecord) -> bool:
         if record.finish_reason == "stop":
             raise RuntimeError("judge timed out")

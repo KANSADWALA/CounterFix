@@ -55,6 +55,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             return 2
         print(profiles.compare(old, new))
         return 0
+    from counterfix.core.record import task_metadata
     from counterfix.diagnose import diagnose
     from counterfix.runtime.report import load_log
 
@@ -79,7 +80,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             if isinstance(exc, DailyLimitError):
                 break
             continue
-        new_record.metadata = {**record.metadata, **new_record.metadata}
+        new_record.metadata = {**task_metadata(record.metadata), **new_record.metadata}
         after = {f.failure_type.value for f in diagnose(new_record, judge=judge).model_failures}
         kind = (
             "new failure"

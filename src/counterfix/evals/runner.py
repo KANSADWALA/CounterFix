@@ -304,7 +304,7 @@ def evaluate(
             try:
                 entry.fix = fix_item(
                     entry.record, entry.reference, chosen, diagnosis, caller,
-                    max_runs=max_runs, must_clear=clear, on_run=on_run,
+                    max_runs=max_runs, must_clear=clear, on_run=on_run, first=entry.metrics,
                 )  # fmt: skip
             except DailyLimitError as exc:
                 result.stopped = result.stopped or redact(f"fix search stopped: {exc}")
