@@ -4,6 +4,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/counterfix)](https://pypi.org/project/counterfix/)
 [![CI](https://github.com/KANSADWALA/CounterFix/actions/workflows/ci.yml/badge.svg)](https://github.com/KANSADWALA/CounterFix/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-online-blue)](https://kansadwala.github.io/CounterFix/)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/KANSADWALA/CounterFix/blob/main/examples/quickstart.ipynb)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/KANSADWALA/CounterFix/blob/main/LICENSE)
 
 **Find out why an LLM call failed, and whether a fix really beats a plain retry.**
@@ -52,7 +53,8 @@ How to read it: asking again unchanged never worked (0 of 6), a small raise did 
 a bigger one worked every time (5 of 5). Step 2 makes no extra calls. Step 3 re-runs the call
 (here 13 times), so it uses your model's tokens.
 
-**Try it now, with no key and no model:**
+**Try it now, with no key and no model** (or
+[run it in your browser with Colab](https://colab.research.google.com/github/KANSADWALA/CounterFix/blob/main/examples/quickstart.ipynb)):
 
 ```python
 import counterfix
@@ -422,8 +424,8 @@ model (about 40 small calls) and prints OK or the error for each step.
 Everything above this section exists today; the roadmap items are not built yet.
 
 Full docs: https://kansadwala.github.io/CounterFix/ (or build locally with `mkdocs serve`). Measured accuracy and fix rates:
-[`docs/results.md`](https://kansadwala.github.io/CounterFix/results/). A Colab-ready notebook:
-[`examples/quickstart.ipynb`](https://github.com/KANSADWALA/CounterFix/blob/main/examples/quickstart.ipynb).
+[`docs/results.md`](https://kansadwala.github.io/CounterFix/results/). Notebook:
+[open it in Colab](https://colab.research.google.com/github/KANSADWALA/CounterFix/blob/main/examples/quickstart.ipynb).
 
 ## License
 
