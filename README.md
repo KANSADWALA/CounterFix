@@ -1,4 +1,4 @@
-# counterfix
+# CounterFix: LLM debugging for Python
 
 [![PyPI](https://img.shields.io/pypi/v/counterfix)](https://pypi.org/project/counterfix/)
 [![Python](https://img.shields.io/pypi/pyversions/counterfix)](https://pypi.org/project/counterfix/)

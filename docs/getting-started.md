@@ -1,3 +1,8 @@
+---
+title: "Install CounterFix and debug a first LLM call"
+description: "Install CounterFix with pip and run a first LLM failure diagnosis in Python, with no API key. Then wrap your client and test a fix."
+---
+
 # Install and first run
 
 This page takes you from `pip install` to a first diagnosis, a first fix search and the

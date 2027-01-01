@@ -141,6 +141,8 @@ NOTES = {
     ),
 }
 
+DESCRIPTION = "LLM failure type: {}. How to detect it in Python, and which fixes CounterFix tries."
+
 
 def _note(i: object) -> str:
     if getattr(i, "safety_sensitive", False):
@@ -156,7 +158,9 @@ def _note(i: object) -> str:
 for ft in [t for t in FailureType if t.is_model_failure]:
     what, how = TEXT[ft.value]
     ivs = [i for i in INTERVENTIONS if i.failure_type is ft]
-    lines = [f"# {ft.value} {ft.label}", "", what, "", "## How counterfix finds it", "", how, ""]
+    label = ft.label.split(" (")[0]  # the description is what search results show
+    lines = ["---", f'description: "{DESCRIPTION.format(label)}"', "---", ""]
+    lines += [f"# {ft.value} {ft.label}", "", what, "", "## How counterfix finds it", "", how, ""]
     lines += ["## Fixes it tries", ""]
     if ivs:
         lines += [

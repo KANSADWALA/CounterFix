@@ -1,3 +1,8 @@
+---
+title: "Test whether an LLM fix works"
+description: "How CounterFix tests a prompt or parameter change against an unchanged retry with Fisher's exact test, and what a verified fix means."
+---
+
 # Verified fixes
 
 ```python

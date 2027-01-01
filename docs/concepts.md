@@ -1,3 +1,8 @@
+---
+title: "How CounterFix tests LLM fixes"
+description: "How CounterFix debugs a failed LLM call: name the cause, change one thing, re-run the call with and without the change, and compare the pass counts."
+---
+
 # How it works
 
 ![How counterfix tests a fix: a failed call is diagnosed, one change is picked, the call is re-run unchanged and with the change, the pass counts are compared, and a status is reported.](assets/workflow.svg){ .cf-diagram }

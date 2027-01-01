@@ -1,3 +1,8 @@
+---
+title: "Test an LLM fix with your own check"
+description: "Use your own pass/fail function, DeepEval metric or Ragas score to decide whether a prompt change fixed an LLM failure."
+---
+
 # Fix with your own test
 
 You may already test your LLM's answers: a function you wrote, a DeepEval metric, a Ragas

@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "counterfix"
 version = "0.5.6"
-description = "Find out why an LLM call failed, and whether a fix really beats a plain retry."
+description = "LLM debugging for Python: find out why a call failed, and whether a fix really beats a plain retry."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Shubham Kansadwala" }]
-keywords = ["llm", "reliability", "debugging", "root-cause", "hallucination", "evaluation", "counterfactual", "openai", "anthropic"]
+keywords = ["llm", "llm-debugging", "reliability", "debugging", "rag", "ai-agents", "prompt-testing", "structured-output", "root-cause", "hallucination", "evaluation", "counterfactual", "openai", "anthropic"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",

@@ -1,3 +1,8 @@
+---
+title: "Prompt regression tests with pytest"
+description: "Turn LLM failures into pytest regression tests for your prompts."
+---
+
 # Prompt regression tests
 
 Keep fixed failures fixed: every verified fix can become a pytest case, so a prompt edit
