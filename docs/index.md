@@ -4,6 +4,7 @@
 
 [Install and first run](getting-started.md){ .md-button .md-button--primary }
 [How it works](concepts.md){ .md-button }
+[Try it in Colab](https://colab.research.google.com/github/KANSADWALA/CounterFix/blob/main/examples/quickstart.ipynb){ .md-button }
 
 !!! note "Which version these pages describe"
     These pages follow the `main` branch and describe counterfix 0.5.6, released

@@ -3,6 +3,9 @@
 This page takes you from `pip install` to a first diagnosis, a first fix search and the
 command line. Each example says whether it needs an API key and whether it runs offline.
 
+To try it without installing anything, [open the notebook in Colab](https://colab.research.google.com/github/KANSADWALA/CounterFix/blob/main/examples/quickstart.ipynb): it shows a diagnosis, a verified fix
+and a lucky retry with no key, then the same on a real model if you add one.
+
 | Example | Needs a key | Runs offline | Makes model calls |
 | --- | --- | --- | --- |
 | [First diagnosis](#first-diagnosis-no-key) | no | yes | no |
