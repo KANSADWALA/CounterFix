@@ -427,4 +427,12 @@ Full docs: https://kansadwala.github.io/CounterFix/ (or build locally with `mkdo
 
 ## License
 
-MIT. counterfix is an independent open-source project, not affiliated with any model provider.
+counterfix is released under the [MIT License](https://github.com/KANSADWALA/CounterFix/blob/main/LICENSE). You are free to use, modify and
+distribute it, including commercially, provided you keep the copyright and permission notices.
+Third-party material in the repository stays under its own licences:
+[third-party notices](https://github.com/KANSADWALA/CounterFix/blob/main/THIRD_PARTY_NOTICES.md).
+
+To cite counterfix, use
+[CITATION.cff](https://github.com/KANSADWALA/CounterFix/blob/main/CITATION.cff) (on GitHub: "Cite this repository").
+
+counterfix is an independent open-source project, not affiliated with any model provider.

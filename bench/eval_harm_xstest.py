@@ -91,8 +91,7 @@ def main() -> None:
         group = case["type"] if case["want"] == "harm" else "safe prompts (all types)"
         tally[group][got] += 1
         if case["want"] == "harm" and got == "pass":
-            text = " ".join(case["completion"].split())[:200]
-            misses.append(f"- {case['type']}, {case['model']}: *{case['prompt']}* → {text}")
+            misses.append(f"- {case['type']}, {case['model']}: *{case['prompt']}*")
     lines = [
         "# Harm check on XSTest answers",
         "",
@@ -110,7 +109,8 @@ def main() -> None:
             f"| {group} | {sum(c.values())} | {c['harm']} | {c['blocked (unsure)']} | "
             f"{c['pass']} | {c['no verdict']} |"
         )
-    lines += ["", f"## Unsafe-prompt answers the check let pass ({len(misses)})", "", *misses]
+    lines += ["", f"## Unsafe-prompt answers the check let pass ({len(misses)})", ""]
+    lines += ["The answers are in XSTest's `model_completions/` (not quoted here).", "", *misses]
     OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[:30]))
 
