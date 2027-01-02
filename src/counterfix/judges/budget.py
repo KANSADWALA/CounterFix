@@ -10,10 +10,11 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from counterfix.core.budget import Budget, BudgetExceeded, CountedCaller
+from counterfix.core.budget import Budget, BudgetExceeded
 from counterfix.judges.base import Judge, JudgeTask, Verdict
 from counterfix.judges.cache import CachedJudge
 from counterfix.judges.llm import JudgePanel, LLMJudge
+from counterfix.judges.same_model import SameModelCaller
 
 
 class _CountedJudge:
@@ -38,7 +39,7 @@ def counted(judge: Any, budget: Budget) -> Any:
     """A copy of ``judge`` whose calls are taken from ``budget``."""
     if isinstance(judge, LLMJudge):
         out = copy.copy(judge)
-        out.caller = CountedCaller(judge.caller, budget, "judge")
+        out.caller = SameModelCaller(judge.caller, budget, "judge", asked=judge.name)
         return out
     if isinstance(judge, JudgePanel):
         panel = copy.copy(judge)

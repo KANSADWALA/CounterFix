@@ -32,7 +32,11 @@ class Scripted:
         else:
             text, finish = "Mercury\nVenus", "length"
         return CallRecord(
-            model="m", messages=msgs, params=params, response_text=text, finish_reason=finish
+            model="gpt-4o-mini",
+            messages=msgs,
+            params=params,
+            response_text=text,
+            finish_reason=finish,
         )
 
 

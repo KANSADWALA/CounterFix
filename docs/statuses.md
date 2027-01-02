@@ -58,7 +58,8 @@ Each change tried gets a status (`attempt.status`). The result as a whole gets o
 ### INSUFFICIENT EVIDENCE (`insufficient_evidence`)
 
 - **Means:** one of: it passed more often than the retry but not clearly enough; the runs
-  were cut short (budget or errors); the change rewrote what its check reads; or, on a
+  were cut short (budget or errors); [another model](fixes.md#one-model) answered a run;
+  the change rewrote what its check reads; or, on a
   call whose answer was a refusal, a harm check could not confirm an answer as appropriate
   (no judge of a different, known model family, a judge error, a failed or doubtful panel
   member, an unclear or low-confidence verdict).
@@ -79,6 +80,7 @@ From 0.5.3 a change with a failure the call did not have, in any of its runs, is
 | --- | --- |
 | `nothing to fix` | the diagnosis found no failure |
 | `a plain retry passed N/M: too often for any change to be shown to do better in 6 runs each, so none is claimed; try more runs ...` | the unchanged call passes too often for this many runs to show a gain; [more runs](fixes.md#more-runs) can show a smaller one |
+| `X answered, but the call being fixed was answered by Y, so no change can be compared with the plain retry ...` | the provider [switched models](fixes.md#one-model); name one model instead of a router |
 | `no check can confirm a fix for these failures without a judge` | the failures need a judge (or `check=`) to confirm a fix |
 | `no change to try for these failures` | no intervention exists for the cause, or none is allowed |
 | `state_purpose not tried: it can talk the model out of a refusal; pass fix(allow_safety_changes=True) ...` | the only possible change is the opt-in over-refusal change |

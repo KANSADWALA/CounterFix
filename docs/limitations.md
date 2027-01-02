@@ -20,6 +20,10 @@ evidence. Measured numbers and their dates are in [Measured results](results.md)
   clearly more often than a plain retry (one-sided Fisher exact test, 5 % across the
   search). Re-runs are assumed independent: at temperature 0, or with cached replies, six
   re-runs carry about as much information as one.
+* **The one-model rule reads the names providers give** ([details](fixes.md#one-model)). A
+  provider that switches models and reports the old name, or serves one model from different
+  hosts or at different precision, is not noticed. Neither is a judge that changes inside
+  an `evaluate()` metric, or between a diagnosis you made earlier and `fix()`.
 * **Only `verified` is a claim.** The other statuses describe the runs;
   `regression_detected` fires on a new failure in a single run of a change (from 0.5.3
   such a change is never verified), and partial fixes are not combined and verified

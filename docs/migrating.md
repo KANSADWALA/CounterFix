@@ -1,5 +1,25 @@
 # Upgrading to 0.5
 
+## 0.5.7 (2027-01-02)
+
+No public name was removed. What can change for you:
+
+* **Fewer fixes may be verified if your provider switches models.** Every re-run must be
+  answered by the model that answered the failed call ([why](fixes.md#one-model)). Name one
+  model instead of a router such as `openrouter/free`, and turn fallbacks off for the re-runs.
+* **A `caller=` (or `--caller`) for another model** than the record names no longer verifies
+  anything: a fix for one model is not shown by another. To look for a fix on the new model,
+  call that model first and pass its failed answer to `fix()`.
+* **A name of your own for a model** (a deployment called `support-prod`) in a record you build
+  yourself: set `requested_model="support-prod"` and `model` to the model that answered.
+  `guard()` already records both.
+* **The text of `result.stopped`** is longer when a plain retry passes too often: it names
+  the number of runs and suggests more. Code that compares the whole text needs updating.
+  In `evaluate(fix=N)` the note for that case changed too.
+* **`openrouter` without a model name** now uses `google/gemma-4-31b-it:free`, as a model
+  and as a judge. OpenRouter no longer lists the old default, `openai/gpt-oss-20b:free`.
+  To choose your own, write `openrouter:MODEL`.
+
 ## 0.5.6 (2027-01-01)
 
 Correctness fixes; no public name was added or removed. What can change for you:

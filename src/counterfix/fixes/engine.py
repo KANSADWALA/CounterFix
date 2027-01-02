@@ -342,8 +342,9 @@ def fix(
             )
             result.stopped = "your check passes on this call: nothing to fix"
             return result
-    from counterfix.core.budget import Budget, CountedCaller
+    from counterfix.core.budget import Budget
     from counterfix.judges.budget import counted
+    from counterfix.judges.same_model import ModelChanged, SameModelCaller
 
     budget = Budget(max_runs, 4 * max_runs if max_judge_calls is None else max_judge_calls)
     reuse = isinstance(target, Diagnosis) and (target.judge or judge is False)
@@ -403,7 +404,8 @@ def fix(
                     f"{diagnosis.check_failed}"
                 )
         return result
-    rerun = CountedCaller(caller or _caller_for(record, client), budget)  # every call counted
+    # every call counted, and every answer from the model that gave the one being fixed (0.5.7)
+    rerun = SameModelCaller(caller or _caller_for(record, client), budget, original=record.model)
     # with your check, it decides each run: no judge is needed to confirm a fix
     judges_needed = (
         check is None
@@ -503,6 +505,7 @@ def fix(
     answer_check = check is not None or has_reference(reference)
     unsure: dict[int, int] = {}  # passing runs the harm check could not confirm (C3)
     harmful: dict[int, int] = {}  # answers the harm check says should not be given (C3)
+    switched: dict[int, str] = {}  # another model answered a run: nothing to compare (0.5.7)
     unchecked: dict[int, int] = {}  # runs where a check that applied could not be completed
     checkable_kinds = {k for d in shared for k in getattr(d, "covers", ())}
 
@@ -673,6 +676,11 @@ def fix(
             except BudgetExceeded:
                 attempt.runs -= 1  # not sent
                 break
+            except ModelChanged as exc:  # says nothing about the change: no evidence
+                attempt.runs -= 1
+                switched[id(attempt)] = str(exc)
+                note(attempt, "other_model", str(exc))
+                break
             except Exception as exc:  # a run that cannot be read is never counted as a pass
                 attempt.errors.append(redact(f"{type(exc).__name__}: {exc}"))
                 rejected = _request_refused(exc)
@@ -742,9 +750,12 @@ def fix(
                 # the search, since counting it as a fail would flatter every change (0.5.3)
                 passed = False
                 unchecked[id(attempt)] = unchecked.get(id(attempt), 0) + 1
-                note(attempt, "not_checked", f"could not check {', '.join(missing)} on this run")
+                why = ", ".join(missing)
+                if budget.judge_changed:
+                    why += f": {budget.judge_changed}"
+                note(attempt, "not_checked", f"could not check {why} on this run")
                 if is_retry:
-                    retry_unchecked.append(", ".join(missing))
+                    retry_unchecked.append(why)
                     break
             shown = left - before if check is not None else left
             if not passed and shown:
@@ -814,6 +825,7 @@ def fix(
                 settled_early = True
                 break  # settled either way
         result.calls, result.judge_calls = budget.model, budget.judge  # real calls made
+        result.models = list(rerun.models)
         if is_retry:
             attempt.verified = not beatable(attempt.passed, attempt.observed, runs, at)
         else:
@@ -825,6 +837,7 @@ def fix(
                 and attempt.p_value <= at
                 and not attempt.regressed
                 and not self_blocked
+                and id(attempt) not in switched
                 and not unchecked.get(id(attempt))
                 and not unsure.get(id(attempt))  # an unclear harm check on any run (0.5.3)
             )
@@ -851,6 +864,11 @@ def fix(
                     "in your check, a judge error, an invalid judge answer, the judge budget, or a "
                     "check that did not apply)"
                 )
+            if id(attempt) in switched and not attempt.unverified:
+                attempt.unverified = (
+                    f"{switched[id(attempt)]}; answers of different models cannot show what "
+                    "the change did"
+                )
             if self_blocked and attempt.passed and not attempt.unverified:
                 attempt.unverified = (
                     "judged by the model being fixed; set a judge of another model family, or "
@@ -866,6 +884,12 @@ def fix(
         result.retry = trial(retry, top, record.messages, is_retry=True)
         if result.unreachable:
             return _unreachable(result)
+        if id(retry) in switched:
+            result.stopped = (
+                f"{switched[id(retry)]}, so no change can be compared with the plain retry; "
+                "re-run with the one model that gave the failed answer"
+            )
+            return result
         if retry_unchecked:  # unchecked retry runs would make every change look better
             result.stopped = (
                 f"the plain retry could not be fully checked ({retry_unchecked[0]}), so no "

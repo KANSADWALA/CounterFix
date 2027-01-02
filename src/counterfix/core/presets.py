@@ -23,7 +23,11 @@ PRESETS: dict[str, tuple[str | None, str | None, str]] = {
     ),
     "ollama": ("http://localhost:11434/v1", None, "qwen2.5:3b"),
     "openai": (None, "OPENAI_API_KEY", "gpt-4o-mini"),
-    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "openai/gpt-oss-20b:free"),
+    "openrouter": (
+        "https://openrouter.ai/api/v1",
+        "OPENROUTER_API_KEY",
+        "google/gemma-4-31b-it:free",
+    ),
 }
 DEFAULT_TIMEOUT = {"gemini": 120.0}
 
@@ -33,7 +37,7 @@ JUDGE_MODELS: dict[str, str] = {
     "groq": "qwen/qwen3.8-27b",
     "gemini": "gemini-3.5-flash-lite",
     "openai": "gpt-4o-mini",
-    "openrouter": "openai/gpt-oss-20b:free",
+    "openrouter": "google/gemma-4-31b-it:free",
 }
 # requests per minute that keep free tiers happy (the provider's 429 replies are also obeyed)
 FREE_TIER_RPM: dict[str, float] = {"groq": 28.0, "gemini": 12.0, "openrouter": 15.0}

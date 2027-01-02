@@ -105,7 +105,8 @@ counterfix fix deepeval-results/test_run_20261112_174940.json \
 A `.deepeval/.latest_test_run.json` file, when you have one, is read too. The model
 named in `hyperparameters={"model": ...}` or in a test case's `metadata={"model": ...}` is
 shown in the report; re-running still needs `--caller`, because the file does not say
-which provider served it.
+which provider served it. Use the same model there: a re-run on another model than the file
+names is [not evidence for a fix](fixes.md#one-model).
 
 ## Ragas
 

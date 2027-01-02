@@ -387,6 +387,9 @@ counterfix lint prompts/*.txt --fail-on-warning
   could be reported as verified (a prompt that says "do not return JSON", a `check=` that
   crashes, a score missing on a re-run). They are fixed and tested offline; upgrade from
   older versions. [Upgrading](https://kansadwala.github.io/CounterFix/migrating/)
+- **One model per search (0.5.7):** a provider that switches models between requests (a router,
+  a fallback) could make a change look like a fix. Such runs no longer count.
+  [One model](https://kansadwala.github.io/CounterFix/fixes/#one-model)
 - **English wording rules:** whether a prompt asks for JSON (F2) and which option an answer
   chose are read with wording rules, so unusual phrasing can be misread.
 - **Security (0.5.5):** a JSON schema in a checked call can no longer make counterfix open a

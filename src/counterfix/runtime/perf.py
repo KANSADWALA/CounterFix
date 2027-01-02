@@ -238,6 +238,8 @@ class SpeedAttempt(BaseModel):
     regressed: int = 0
     """Runs with a failure the call did not have. One is enough: a change that adds a
     failure is never verified, however fast it is (since 0.5.3)."""
+    unverified: str | None = None
+    """Another model answered some run, so the change cannot be verified (since 0.5.7)."""
 
     @property
     def observed(self) -> int:
@@ -277,6 +279,8 @@ class SpeedFixResult(BaseModel):
                     f"  not verified: {a.regressed} run(s) had a failure the call did not have; "
                     "a change that adds a failure is never verified"
                 )
+            if a.unverified:
+                lines.append(f"  not verified: {a.unverified}")
         if self.fix is not None:
             lines.append(f"fix: {self.fix.description}")
             if self.fix.changed:
@@ -319,11 +323,17 @@ def speed_fix(
     A change is verified when it meets the target clearly more often than the plain
     retry, by the same test as :func:`counterfix.fix` (see :mod:`counterfix.fixes.verify`).
     """
+    from counterfix.core.budget import Budget
     from counterfix.detect import default_detectors
     from counterfix.fixes.engine import _caller_for
     from counterfix.fixes.verify import beatable, level, p_value, settled
+    from counterfix.judges.same_model import ModelChanged, SameModelCaller
 
-    rerun = caller or _caller_for(record, None)
+    # the retry and each change are only comparable when one model answered (0.5.7); an
+    # alternative is another model on purpose, but it must stay the same one too
+    budget = Budget(max_runs)
+    rerun = SameModelCaller(caller or _caller_for(record, None), budget, original=record.model)
+    alternatives = [SameModelCaller(other, budget) for other in alternatives]
     result = SpeedFixResult(record_id=record.id, target_ms=target_ms)
     before = {
         f.failure_type for f in run_detectors(record, default_detectors(), Config()).model_failures
@@ -344,6 +354,10 @@ def speed_fix(
             attempt.runs += 1
             try:
                 new = who.complete(messages, **attempt.params)
+            except ModelChanged as exc:
+                attempt.runs -= 1
+                attempt.unverified = str(exc)
+                break
             except Exception as exc:
                 from counterfix.core.presets import redact
 
@@ -377,7 +391,10 @@ def speed_fix(
         else:
             attempt.p_value = p_value(base[0], base[1], attempt.passed, attempt.observed)
             attempt.verified = (
-                attempt.passed > 0 and attempt.p_value <= at and not attempt.regressed
+                attempt.passed > 0
+                and attempt.p_value <= at
+                and not attempt.regressed
+                and not attempt.unverified
             )
         return attempt
 
@@ -387,6 +404,11 @@ def speed_fix(
         )
         result.retry = trial(retry, rerun, record.messages, is_retry=True)
         base[0], base[1] = retry.passed, retry.observed
+        if retry.unverified:
+            result.stopped = (
+                f"{retry.unverified}, so no change can be compared with the plain retry"
+            )
+            return result
         if retry.verified:
             result.stopped = "a plain retry is fast enough too: the slow call was a one-off"
             return result

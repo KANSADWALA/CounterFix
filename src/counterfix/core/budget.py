@@ -25,6 +25,7 @@ class Budget:
         self.max_model, self.max_judge = max(0, model_calls), judge_calls
         self.model = 0
         self.judge = 0
+        self.judge_changed: str | None = None  # why a judge answer was refused, if one was
         self._lock = threading.Lock()  # panels call their judges in parallel
 
     def take(self, kind: str) -> None:
