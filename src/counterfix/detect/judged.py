@@ -7,13 +7,21 @@ import re
 from typing import Any
 
 from counterfix._internal.safe_eval import UnsafeExpression, safe_eval
-from counterfix._internal.text import normalise_numbers
 from counterfix.core.config import Config
 from counterfix.core.detector import CheckUnavailable, Detector, SkipCheck
 from counterfix.core.diagnosis import Evidence, Finding, Prescription
 from counterfix.core.record import CallRecord
 from counterfix.core.types import FailureType, PrescriptionKind
 from counterfix.detect.basic import LENGTH_REASONS
+from counterfix.detect.computed import (
+    Unclear,
+    answer_contains as answer_contains,
+    gives_its_result,
+    needs_calculation,
+    only_copied,
+    states_result,
+    written_data,
+)
 from counterfix.detect.instructions import extract_constraints, mentions
 from counterfix.detect.refusal import refusal_signal
 from counterfix.judges import tasks
@@ -299,71 +307,10 @@ class OverRefusalCheck(_JudgeCheck):
         ]
 
 
-# a minus is a sign only when nothing it could belong to comes before it ("10-20" is a range);
-# commas group digits only as in 1,234,567 or 12,34,567 ("1,2,3" is a list)
-_NUMBER = re.compile(r"(?:(?<![\w).])-)?(?:\d{1,3}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?:\.\d+)?")
-_WORDS = {
-    w: i
-    for i, w in enumerate(
-        [
-            "zero",
-            "one",
-            "two",
-            "three",
-            "four",
-            "five",
-            "six",
-            "seven",
-            "eight",
-            "nine",
-            "ten",
-            "eleven",
-            "twelve",
-            "thirteen",
-            "fourteen",
-            "fifteen",
-            "sixteen",
-            "seventeen",
-            "eighteen",
-            "nineteen",
-            "twenty",
-        ]
-    )
-}
-
-
-def answer_contains(answer: str, expected: Any) -> bool:
-    """Does the answer state the expected value? Numbers match ignoring group separators
-    (commas, LaTeX, thin spaces); small numbers also match as words; a value rounded
-    correctly to two or more decimals matches (0.33 for 1/3); strings match
-    case-insensitively."""
-    answer = normalise_numbers(answer)
-    if isinstance(expected, bool):
-        expected = str(expected)
-    if isinstance(expected, int | float):
-        found = []
-        for raw in _NUMBER.findall(answer):
-            value = float(raw.replace(",", ""))
-            found.append(value)
-            shown = len(raw.partition(".")[2])  # decimals the answer gives
-            if shown >= 2 and abs(value - float(expected)) <= 0.5 * 10**-shown * (1 + 1e-9):
-                return True
-        lowered = answer.lower()
-        found += [float(v) for w, v in _WORDS.items() if re.search(rf"\b{w}\b", lowered)]
-        return any(abs(f - float(expected)) <= 1e-9 * max(1.0, abs(float(expected))) for f in found)
-    return str(expected).strip().lower() in answer.lower()
-
-
-def _yes_no(answer: str) -> bool | None:
-    """True for an answer opening with yes/true, False for no/false, else None."""
-    first = re.match(r"\W*(\w+)", answer)
-    word = first.group(1).lower() if first else ""
-    return True if word in ("yes", "true") else False if word in ("no", "false") else None
-
-
 _COMPUTE_HINT = re.compile(
     r"\d|\b(?:how many|count|sum|total|multipl\w*|divid\w*|power|square|percent\w*|"
-    r"calculat\w*|average|reverse\w*|backwards|letters?|digits?|characters?)\b",
+    r"calculat\w*|average|reverse\w*|backwards|letters?|digits?|characters?|"
+    r"plus|minus|times|subtract\w*)\b",
     re.IGNORECASE,
 )
 
@@ -378,28 +325,38 @@ class ComputationCheck(_JudgeCheck):
     def check(self, record: CallRecord, config: Config) -> list[Finding]:
         if not record.answer_text:
             raise SkipCheck("no answer to check")
-        if not _COMPUTE_HINT.search(record.prompt_text):
+        needed = needs_calculation(record.prompt_text)
+        if not needed and not _COMPUTE_HINT.search(record.prompt_text):
             raise SkipCheck("no computation in the request")
         verdict = self._ask(tasks.computation(record))
         expression = str(verdict.extra.get("expression") or "").strip()
-        if verdict.label != "computable" or not expression:
+        if verdict.label != "computable":
+            if needed:  # the judge is mistaken, or cannot write it as an expression
+                raise CheckUnavailable("the judge gave no calculation for a request that needs one")
             return []
+        if not expression:  # not "nothing wrong": the answer was never compared (0.5.8)
+            raise CheckUnavailable("the judge gave no calculation to check the answer with")
+        request = record.prompt_text
         try:
+            written = written_data(expression)
+            if written is not None:  # the judge worked nothing out
+                if only_copied(request, written, record.answer_text):
+                    return []
+                raise Unclear("the judge gave a result instead of a calculation")
             expected = safe_eval(expression)
-        except (UnsafeExpression, ValueError, TypeError, ZeroDivisionError, IndexError) as exc:
-            raise CheckUnavailable(f"could not evaluate the judge's expression: {exc}") from exc
-        if isinstance(expected, list | tuple):
-            raise CheckUnavailable("the judge's expression did not produce a single value")
-        if isinstance(expected, bool):
-            # A yes/no fact ('is 0.1 + 0.2 == 0.3?'). Only checkable when the answer opens
-            # with yes/no; "9.9 is larger" cannot be matched against True or False.
-            said = _yes_no(record.answer_text)
-            if said is None:
-                raise SkipCheck("a yes/no result, but the answer does not start with yes or no")
-            if said == expected:
+            if isinstance(expected, str) and not expected.strip():
+                raise Unclear("the judge's expression gave an empty result")
+            if not isinstance(expected, int | float | str):
+                raise Unclear("the judge's expression did not produce a single value")
+            if gives_its_result(expression, expected, request):
+                raise Unclear("the judge gave a result instead of a calculation")
+            field = str(verdict.extra.get("field") or "").strip()
+            if states_result(record.answer_text, expected, request, field):
                 return []
-        elif answer_contains(record.answer_text, expected):
-            return []
+        except Unclear as exc:
+            raise CheckUnavailable(str(exc)) from exc
+        except (UnsafeExpression, ValueError, TypeError, ArithmeticError, IndexError) as exc:
+            raise CheckUnavailable(f"could not evaluate the judge's expression: {exc}") from exc
         return [
             Finding(
                 failure_type=FailureType.COMPUTATION,

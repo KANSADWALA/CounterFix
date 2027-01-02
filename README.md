@@ -292,7 +292,8 @@ fact (F4), and a cut-off answer as F1, not also as dropped instructions (F6). Th
 that were set aside are kept in `report.suppressed`.
 
 The F8 check never trusts the judge's arithmetic: the judge writes one expression and
-counterfix evaluates it with a small whitelist-only evaluator. A sampling check
+counterfix evaluates it with a small whitelist-only evaluator. If the judge gives no calculation,
+or only a result, the answer is reported as not checked, never as correct (0.5.8). A sampling check
 (`SamplingCheck`) re-asks the model and flags answers that change between samples.
 An optional Jev back-end (`counterfix[jev]`) plugs into the same judge interface.
 
@@ -390,6 +391,9 @@ counterfix lint prompts/*.txt --fail-on-warning
 - **One model per search (0.5.7):** a provider that switches models between requests (a router,
   a fallback) could make a change look like a fix. Such runs no longer count.
   [One model](https://kansadwala.github.io/CounterFix/fixes/#one-model)
+- **Calculations (0.5.8):** up to 0.5.7 a wrong calculation could be reported as a verified fix
+  when the judge gave no calculation to compare it with. Such answers now count as not
+  checked. [Upgrading](https://kansadwala.github.io/CounterFix/migrating/)
 - **English wording rules:** whether a prompt asks for JSON (F2) and which option an answer
   chose are read with wording rules, so unusual phrasing can be misread.
 - **Security (0.5.5):** a JSON schema in a checked call can no longer make counterfix open a

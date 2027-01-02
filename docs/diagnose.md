@@ -46,7 +46,10 @@ cause first:
 Findings set aside are kept in `report.suppressed`.
 
 The F8 check never trusts the judge's arithmetic: the judge writes one expression and
-counterfix evaluates it with a small whitelist-only evaluator.
+counterfix evaluates it with a small whitelist-only evaluator. If the judge gives no calculation,
+or only a result, the answer is reported as not checked, never as correct (0.5.8). In a JSON
+answer the result must stand in its own field; in a text answer the right number may stand
+anywhere, so a wrong answer that also mentions it can pass.
 
 ## Bring your own judge
 

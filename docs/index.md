@@ -13,7 +13,7 @@ description: "CounterFix is an open-source Python library for LLM debugging. It 
 [Try it in Colab](https://colab.research.google.com/github/KANSADWALA/CounterFix/blob/main/examples/quickstart.ipynb){ .md-button }
 
 !!! note "Which version these pages describe"
-    These pages follow the `main` branch and describe counterfix 0.5.7, released
+    These pages follow the `main` branch and describe counterfix 0.5.8, released
     2027-01-02 ([counterfix on PyPI](https://pypi.org/project/counterfix/)). Behaviour
     marked **from 0.5.2** or a later version is not in earlier ones.
     `counterfix --version` shows the version you have.

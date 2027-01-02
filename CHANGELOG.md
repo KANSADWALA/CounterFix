@@ -2,6 +2,48 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## 0.5.8 (2027-01-02)
+
+**A wrong calculation could be reported as a verified fix.** If you use `fix()` with a judge on
+prompts that need arithmetic or counting, upgrade: when the judge said an answer could be
+computed but gave no calculation, the F8 check treated the answer as correct.
+
+Verdict (stricter; the statistical test did not change)
+- The F8 check now reports "not checked" when the judge gives no calculation, writes only a
+  result (`28`, `{"total": 28}`) instead of one, or gives a yes/no result that the answer cannot
+  be compared with. A run that is not checked never passes, so nothing is verified on it. An
+  independent reviewer found the first case.
+- In a JSON answer, the result must stand in the field that holds it. `{"total": 28, "id": 29}`
+  no longer passes for 12 + 17. When neither the prompt nor the judge names that field, when it
+  is missing, or when another number has no explanation in the prompt, the run is not checked.
+- The field must hold the result and nothing else: "not 29", "12 or 29" and "pmalx" (for "pmal")
+  are not accepted. Usual formats are (`"1,161"`, `29.0`, `2.9e1`).
+- `true` and `false` no longer count as copies of 1 and 0, at any depth.
+- Results dressed up as calculations (`+28`, `28 + 0`, `max(28)`) are not accepted.
+- Whole numbers are compared exactly, so two long IDs that differ in the last digit are
+  different. `2.9e1` is read as 29.
+- When the prompt clearly asks for arithmetic or letter work ("Calculate 12 + 17", "backwards")
+  and the judge says there is nothing to compute, the run is not checked. The same holds for a
+  "how many" question with two or more numbers (days between two dates).
+- Calculations asked for in words ("twelve plus five") are checked too.
+
+Fixes
+- A prompt that only moves values around ("Return the user as JSON: Priya, 29") no longer
+  blocks a fix. The number started the F8 check, the judge wrote the JSON object as its
+  "calculation", and the run ended as INSUFFICIENT EVIDENCE. The judge is now told that copied
+  values need no calculation. If it still writes them down, that is accepted only when the
+  answer holds exactly those values, each is taken from the prompt, and every other word of
+  the prompt is known to ask for copying. Anything else stays "not checked".
+- A run that could not be checked now says why, for example `could not check computation (the
+  judge gave a result instead of a calculation)`.
+
+The judge's F8 instructions changed. The F8 scores on the labelled set belong to the old ones; a
+first live check of the new ones on 50 synthetic prompts is in docs/results.md.
+
+Known limit: in an answer written as text, the check looks for the right number anywhere in it, so
+a wrong answer that also mentions the right number can still pass. Arithmetic that is only implied
+("14 rows of 22 seats") is missed when the judge wrongly says there is nothing to compute.
+
 ## 0.5.7 (2027-01-02)
 
 **A fix is verified only on answers of one model.** If you call models through a router or

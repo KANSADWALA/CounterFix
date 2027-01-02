@@ -771,7 +771,9 @@ def fix(
                 # the search, since counting it as a fail would flatter every change (0.5.3)
                 passed = False
                 unchecked[id(attempt)] = unchecked.get(id(attempt), 0) + 1
-                why = ", ".join(missing)
+                said = {**extra.unavailable, **extra.errors} if guard else {}
+                why = ", ".join(f"{m} ({said[m]})" if m in said else m for m in missing)
+                why = redact(why)[:300]
                 if budget.judge_changed:
                     why += f": {budget.judge_changed}"
                 note(attempt, "not_checked", f"could not check {why} on this run")

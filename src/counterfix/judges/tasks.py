@@ -178,11 +178,17 @@ def computation(record: CallRecord) -> JudgeTask:
             "computes the exact answer. Use only literals, + - * / // % **, len, sum, abs, "
             "round, min, max, int, str, sorted, slicing, and the string methods count, upper, "
             "lower, replace, strip, split, join, find. Use a list literal instead of loops "
-            "where needed. Otherwise answer not_computable."
+            "where needed. The expression must do the calculation: never write only its "
+            "result, a dict or JSON. Otherwise answer not_computable. Values that are only "
+            "copied, extracted or reformatted (an age, a date, a phone number, an ID or a "
+            "price put into JSON) need no calculation: answer not_computable."
         ),
         material={"user_request": record.prompt_text},
         labels=("computable", "not_computable"),
-        extra_fields={"expression": "one Python expression, or empty"},
+        extra_fields={
+            "expression": "one Python expression, or empty",
+            "field": "if the request asks for JSON, the key that must hold this result, or empty",
+        },
     )
 
 

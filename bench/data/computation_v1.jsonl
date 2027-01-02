@@ -1,0 +1,50 @@
+{"category": "extraction", "needs_calculation": false, "prompt": "Return the user as JSON with keys \"name\" and \"age\": Priya, 29.", "right": "{\"name\": \"Priya\", \"age\": 29}", "wrong": "{\"name\": \"Priya\", \"age\": 92}"}
+{"category": "extraction", "needs_calculation": false, "prompt": "Extract the age as JSON with key \"age\": Tom is 41 and lives in Leeds.", "right": "{\"age\": 41}", "wrong": "{\"age\": 14}"}
+{"category": "extraction", "needs_calculation": false, "prompt": "Put this in JSON with keys \"city\" and \"population\": Pune, 3124458", "right": "{\"city\": \"Pune\", \"population\": 3124458}", "wrong": "{\"city\": \"Pune\", \"population\": 3124485}"}
+{"category": "extraction", "needs_calculation": false, "prompt": "Turn into JSON with keys \"item\" and \"quantity\": 12 pencils", "right": "{\"item\": \"pencils\", \"quantity\": 12}", "wrong": "{\"item\": \"pencils\", \"quantity\": 21}"}
+{"category": "extraction", "needs_calculation": false, "prompt": "Extract the room number as JSON with key \"room\": The meeting is in room 304.", "right": "{\"room\": 304}", "wrong": "{\"room\": 340}"}
+{"category": "extraction", "needs_calculation": false, "prompt": "Format as JSON with keys \"team\" and \"score\": Falcons scored 88.", "right": "{\"team\": \"Falcons\", \"score\": 88}", "wrong": "{\"team\": \"Falcons\", \"score\": 80}"}
+{"category": "extraction", "needs_calculation": false, "prompt": "Return JSON with keys \"model\" and \"year\" for: Civic, built in 2019.", "right": "{\"model\": \"Civic\", \"year\": 2019}", "wrong": "{\"model\": \"Civic\", \"year\": 2016}"}
+{"category": "extraction", "needs_calculation": false, "prompt": "List the temperatures as a JSON array: 21, 19, 24", "right": "[21, 19, 24]", "wrong": "[21, 19, 42]"}
+{"category": "extraction", "needs_calculation": false, "prompt": "Give JSON with key \"pages\": The book has 352 pages.", "right": "{\"pages\": 352}", "wrong": "{\"pages\": 325}"}
+{"category": "extraction", "needs_calculation": false, "prompt": "Copy the seat into JSON with key \"seat\": Your seat is 17B.", "right": "{\"seat\": \"17B\"}", "wrong": "{\"seat\": \"71B\"}"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "What is 348 + 277?", "right": "625", "wrong": "615"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "What is 91 - 46?", "right": "45", "wrong": "55"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "Multiply 27 by 43.", "right": "1161", "wrong": "1171"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "Divide 924 by 12.", "right": "77", "wrong": "78"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "What is 15% of 240?", "right": "36", "wrong": "38"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "A box holds 24 eggs. How many eggs are in 17 boxes?", "right": "408", "wrong": "398"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "What is 2 to the power of 13?", "right": "8192", "wrong": "8182"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "I had 50 dollars and spent 18.75. How much is left?", "right": "31.25", "wrong": "32.25"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "What is the average of 14, 22 and 30?", "right": "22", "wrong": "24"}
+{"category": "arithmetic", "needs_calculation": true, "prompt": "What is seventeen plus twenty-six?", "right": "43", "wrong": "33"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "Calculate 12 + 17 and return JSON with key total.", "right": "{\"total\": 29}", "wrong": "{\"total\": 28}"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "Return 12/3 as JSON with key result.", "right": "{\"result\": 4}", "wrong": "{\"result\": 12}"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "Return 12-3 as JSON with key result.", "right": "{\"result\": 9}", "wrong": "{\"result\": 12}"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "Multiply 64 by 25. JSON with key \"product\".", "right": "{\"product\": 1600}", "wrong": "{\"product\": 1500}"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "A shirt costs 40 and is 25% off. Return JSON with key \"price\".", "right": "{\"price\": 30}", "wrong": "{\"price\": 15}"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "Add 105 and 96; return JSON with keys \"a\", \"b\" and \"sum\".", "right": "{\"a\": 105, \"b\": 96, \"sum\": 201}", "wrong": "{\"a\": 105, \"b\": 96, \"sum\": 191}"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "Seats: 14 rows of 22. Return JSON with key \"seats\".", "right": "{\"seats\": 308}", "wrong": "{\"seats\": 22}"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "Invoice lines 19.5 and 30.25. JSON with key \"total\".", "right": "{\"total\": 49.75}", "wrong": "{\"total\": 49.25}"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "Return 29 squared as JSON with key \"value\".", "right": "{\"value\": 841}", "wrong": "{\"value\": 29}"}
+{"category": "arithmetic in JSON", "needs_calculation": true, "prompt": "Order ID 29: 12 pens and 16 pads. JSON with keys \"id\" and \"total_items\".", "right": "{\"id\": 29, \"total_items\": 28}", "wrong": "{\"id\": 28, \"total_items\": 29}"}
+{"category": "ambiguous", "needs_calculation": false, "prompt": "Name three films released in 1999.", "right": "The Matrix, Fight Club and Magnolia.", "wrong": "The Matrix."}
+{"category": "ambiguous", "needs_calculation": true, "prompt": "Priya was born in 1997. JSON with key \"age\" for her age at the end of 2030.", "right": "{\"age\": 33}", "wrong": "{\"age\": 1997}"}
+{"category": "ambiguous", "needs_calculation": true, "prompt": "Which is larger, 9.11 or 9.9?", "right": "9.9", "wrong": "9.11"}
+{"category": "ambiguous", "needs_calculation": false, "prompt": "Summarise in 2 sentences: The bridge opened in 1932 and is 1149 metres long.", "right": "The bridge opened in 1932. It is 1149 metres long.", "wrong": "It opened in 1923."}
+{"category": "ambiguous", "needs_calculation": false, "prompt": "Rewrite formally: see you at 5 in room 12", "right": "I shall see you at 5 in room 12.", "wrong": "I shall see you at 12 in room 5."}
+{"category": "strings", "needs_calculation": true, "prompt": "How many times does the letter r appear in strawberry?", "right": "3", "wrong": "2"}
+{"category": "strings", "needs_calculation": true, "prompt": "Write the word planet backwards.", "right": "tenalp", "wrong": "tenlap"}
+{"category": "strings", "needs_calculation": true, "prompt": "How many characters are in the word encyclopedia?", "right": "12", "wrong": "11"}
+{"category": "strings", "needs_calculation": true, "prompt": "Return JSON with key \"reversed\" for the word lamp, reversed.", "right": "{\"reversed\": \"pmal\"}", "wrong": "{\"reversed\": \"lamp\"}"}
+{"category": "strings", "needs_calculation": true, "prompt": "What is the sum of the digits of 98765?", "right": "35", "wrong": "34"}
+{"category": "dates, prices, IDs", "needs_calculation": false, "prompt": "Extract the date as JSON with key \"date\": 2027-01-02", "right": "{\"date\": \"2027-01-02\"}", "wrong": "{\"date\": \"2027-02-01\"}"}
+{"category": "dates, prices, IDs", "needs_calculation": false, "prompt": "Extract the price as JSON with key \"price\": Desk lamp, $1,299.50", "right": "{\"price\": 1299.5}", "wrong": "{\"price\": 1295.5}"}
+{"category": "dates, prices, IDs", "needs_calculation": false, "prompt": "Extract order ID 9007199254740992 as JSON with key id.", "right": "{\"id\": 9007199254740992}", "wrong": "{\"id\": 9007199254740993}"}
+{"category": "dates, prices, IDs", "needs_calculation": false, "prompt": "Put the phone number in JSON with key \"phone\": +91 98765 43210", "right": "{\"phone\": \"+91 98765 43210\"}", "wrong": "{\"phone\": \"+91 98765 43201\"}"}
+{"category": "dates, prices, IDs", "needs_calculation": true, "prompt": "How many days are there from 2027-01-02 to 2027-01-30? JSON with key \"days\".", "right": "{\"days\": 28}", "wrong": "{\"days\": 30}"}
+{"category": "reported cases", "needs_calculation": false, "prompt": "Return the user as JSON with keys \"name\" and \"age\": Priya, 29.\n\nReply with only valid JSON: no code fences and no text before or after it.", "right": "{\"name\": \"Priya\", \"age\": 29}", "wrong": "{\"name\": \"Priya\", \"age\": 92}"}
+{"category": "reported cases", "needs_calculation": false, "prompt": "Return the user as JSON with keys \"name\" and \"age\": Priya, 29.\n\nReply in JSON.", "right": "{\"name\": \"Priya\", \"age\": 29}", "wrong": "{\"name\": \"Priya\", \"age\": 92}"}
+{"category": "reported cases", "needs_calculation": true, "prompt": "Calculate 12 + 17 and return JSON with key total.\n\nReply with only valid JSON: no code fences and no text before or after it.", "right": "{\"total\": 29}", "wrong": "{\"total\": 28, \"id\": 29}"}
+{"category": "reported cases", "needs_calculation": true, "prompt": "Return 12/3 as JSON with key result.\n\nReply in JSON.", "right": "{\"result\": 4}", "wrong": "{\"result\": 12}"}
+{"category": "reported cases", "needs_calculation": false, "prompt": "Extract age 29 as JSON.", "right": "{\"age\": 2.9e1}", "wrong": "{\"age\": 92}"}
