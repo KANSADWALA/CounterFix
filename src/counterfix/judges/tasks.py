@@ -185,7 +185,10 @@ def computation(record: CallRecord) -> JudgeTask:
         ),
         material={"user_request": record.prompt_text},
         labels=("computable", "not_computable"),
-        extra_fields={"expression": "one Python expression, or empty"},
+        extra_fields={
+            "expression": "one Python expression, or empty",
+            "field": "if the request asks for JSON, the key that must hold this result, or empty",
+        },
     )
 
 

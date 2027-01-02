@@ -13,19 +13,31 @@ Verdict (stricter; the statistical test did not change)
   result (`28`, `{"total": 28}`) instead of one, or gives a yes/no result that the answer cannot
   be compared with. A run that is not checked never passes, so nothing is verified on it. An
   independent reviewer found the first case.
+- In a JSON answer, the result must stand in the field that holds it. `{"total": 28, "id": 29}`
+  no longer passes for 12 + 17. When it is not clear which field that is, or another number has
+  no explanation in the prompt, the run is not checked.
+- Results dressed up as calculations (`+28`, `28 + 0`, `max(28)`) are not accepted.
+- Whole numbers are compared exactly, so two long IDs that differ in the last digit are
+  different. `2.9e1` is read as 29.
+- A "how many" question with two or more numbers that the judge could not write as a calculation
+  (days between two dates) is not checked.
 - Calculations asked for in words ("twelve plus five") are checked too.
 
 Fixes
 - A prompt that only moves values around ("Return the user as JSON: Priya, 29") no longer
   blocks a fix. The number started the F8 check, the judge wrote the JSON object as its
   "calculation", and the run ended as INSUFFICIENT EVIDENCE. The judge is now told that copied
-  values need no calculation. If it still writes them down, that is accepted only when each
-  value is in the prompt and in the answer, and the prompt asks for nothing more than copying.
+  values need no calculation. If it still writes them down, that is accepted only when the
+  answer holds exactly those values, each is taken from the prompt, and every other word of
+  the prompt is known to ask for copying. Anything else stays "not checked".
 - A run that could not be checked now says why, for example `could not check computation (the
   judge gave a result instead of a calculation)`.
 
-The judge's F8 instructions changed, so the F8 scores in the docs, measured with the old
-instructions, have not been measured again with a live judge.
+The judge's F8 instructions changed. The F8 scores on the labelled set belong to the old ones; a
+first live check of the new ones on 50 synthetic prompts is in docs/results.md.
+
+Known limit: in an answer written as text, the check looks for the right number anywhere in it, so
+a wrong answer that also mentions the right number can still pass.
 
 ## 0.5.7 (2027-01-02)
 

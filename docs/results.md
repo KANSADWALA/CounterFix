@@ -63,8 +63,23 @@ cut-off answer that gemini-3.5-flash-lite and gemma-4-31b-it call a refusal (fla
 alone also flags F1-004, outvoted). With 4 positives in 108 answers, read it as rough.
 Before, F3 was 2 of 2 flags right, with 1 of the 3 missed.
 
-The F8 judge task changed in 0.5.8 and has not been measured again with live judges. The new
-F8 rules alone give the same F8 numbers on the cached verdicts of the old task.
+The F8 row was measured with the judge instructions used up to 0.5.7. They changed in 0.5.8,
+and this labelled set has not been judged again with the new ones. The new F8 rules give the
+same F8 numbers on the cached verdicts of the old instructions.
+
+The 0.5.8 instructions were tried live on 2027-01-02 on 50 synthetic prompts, one judge call
+each, at most 50 requests per provider. Each reply was scored against a right and a wrong answer:
+
+| Judge | Replies | Right answers accepted | Right answers called wrong | Right answers not checked | Wrong answers caught | Wrong answers accepted | Wrong answers not checked |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| gemini-3.5-flash-lite | 46 of 50 | 45 | 0 | 1 | 27 of 28 | 0 | 1 |
+| groq:qwen/qwen3.8-27b | 30 of 50 | 30 | 0 | 0 | 20 of 20 | 0 | 0 |
+
+With the 0.5.7 rules the same replies let 3 (Gemini) and 2 (Groq) wrong answers pass. Groq's
+per-minute limit used up 20 requests, so only extraction and arithmetic were tried there. The
+prompts were written by us, and one rule (a day count the judge could not write as a calculation)
+was added after seeing this run, so read it as a check of the change, not as an accuracy
+figure. Full table: `bench/results/computation.md`.
 
 Weak spots: F9 (2 false alarms), F5, F6 and F3 (1 each). F6 had 2 labelled failures
 until the human spot check relabelled F6-004 as F4 only; the panel still flags F6 there. Full tables, per-judge numbers and

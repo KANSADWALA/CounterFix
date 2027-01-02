@@ -121,7 +121,6 @@ def test_a_real_calculation_inside_json_is_still_checked(total: int, verified: b
         {"expression": PRIYA},
         {"expression": "str({'name': 'Priya', 'age': 29})"},  # what a live judge wrote
         {"expression": {"name": "Priya", "age": 29}},
-        {"expression": "29"},
     ],
 )
 def test_json_with_an_age_in_it_can_be_verified(fields: dict[str, Any]) -> None:
@@ -134,10 +133,11 @@ def test_json_with_an_age_in_it_can_be_verified(fields: dict[str, Any]) -> None:
     [
         ("Turn into JSON: name Priya, age 29", {"name": "Priya", "age": 29}),
         ("Give the date as JSON: 2027-01-02", {"date": "2027-01-02"}),
-        ("Put the phone number in JSON: +91 98765 43210", {"phone": "+91 98765 43210"}),
-        ("Extract the ID from: order INV-00482, paid", {"id": "INV-00482"}),
-        ("Extract the price as JSON: Lamp, $1,299.50", {"price": 1299.5}),
-        ("As JSON: 3 apples, 12 pears", {"apples": 3, "pears": 12}),
+        ("Put the phone in JSON: +91 98765 43210", {"phone": "+91 98765 43210"}),
+        ("Extract the customer ID as JSON: INV-00482", {"id": "INV-00482"}),
+        ("Extract the ID as JSON: 9007199254740993", {"id": 9007199254740993}),
+        ("Extract the price as JSON: 1,299.50", {"price": 1299.5}),
+        ('JSON with keys "apples" and "pears": 3, 12', {"apples": 3, "pears": 12}),
         ("As a JSON list: 4, -7, 19", [4, -7, 19]),
     ],
 )
@@ -147,6 +147,111 @@ def test_copied_values_need_no_calculation(prompt: str, values: Any) -> None:
     assert check(prompt, json.dumps(values), label="not_computable") == "ok"
     # an answer without them is not waved through
     assert check(prompt, '{"value": "something else"}', expression=written) == "not checked"
+
+
+@pytest.mark.parametrize(
+    ("prompt", "values"),
+    [  # correct copies, but the request holds words or signs that could ask for more
+        ("As JSON: 3 apples, 12 pears", {"apples": 3, "pears": 12}),
+        ("Extract the price as JSON: Lamp, $1299.50", {"price": 1299.5}),
+        ("Put the phone number in JSON: 98765", {"phone": 98765}),
+    ],
+)
+def test_when_it_is_not_clear_that_copying_is_all_the_answer_is_not_checked(
+    prompt: str, values: Any
+) -> None:
+    assert check(prompt, json.dumps(values), expression=str(values)) == "not checked"
+    assert check(prompt, json.dumps(values), label="not_computable") == "ok"  # as usual
+
+
+@pytest.mark.parametrize(
+    ("prompt", "wrong"),
+    [  # the judge writes down the model's own wrong answer
+        ("Return 12/3 as JSON with key result.", {"result": 12}),
+        ("Return 12-3 as JSON with key result.", {"result": 12}),
+        ("Return 12-3 as JSON with key value.", {"value": "12-3"}),
+        ("Return 12*3 as JSON with keys a and b.", {"a": 12, "b": 3}),
+        ("Return 29 squared as JSON with key value.", {"value": 29}),
+        ("Return 29 as JSON with key squared.", {"squared": 29}),
+        ("Return the age 29 as JSON with key ageInMonths.", {"ageInMonths": 29}),
+        ("Return the opposite of 29 as JSON with key opposite.", {"opposite": 29}),
+        ("Return the price 5 as JSON with key cents.", {"cents": 5}),
+        ("Return JSON with key value: 12, 17", {"value": 17}),
+        ("Return JSON with keys items and all: 12, 17", {"items": [12, 17], "all": 12}),
+        ("Return the list as JSON, sorted: 9, 4, 7", [9, 4, 7]),
+        ("Return 1e3 as JSON with key value.", {"value": 1}),
+        ("Return double 29 as JSON with key value.", {"value": "double 29"}),
+        ("Return 29! as JSON with key value.", {"value": 29}),
+        ("Return -29 as JSON with key value.", {"value": 29}),
+        ("Return true JSON with key value: 29", {"value": True}),
+    ],
+)
+def test_a_wrong_answer_the_judge_repeats_is_never_accepted(prompt: str, wrong: Any) -> None:
+    for written in (str(wrong), json.dumps(wrong), f"str({wrong!r})"):
+        assert check(prompt, json.dumps(wrong), expression=written) == "not checked"
+
+
+def test_a_copied_id_must_match_to_the_last_digit() -> None:
+    prompt = "Extract the ID as JSON: 9007199254740992"
+    off_by_one = '{"id": 9007199254740993}'
+    assert check(prompt, off_by_one, expression="{'id': 9007199254740992}") == "not checked"
+    result = search(prompt, off_by_one, expression="{'id': 9007199254740992}")
+    assert result.fix is None, result.explain()
+
+
+@pytest.mark.parametrize("number", ["29", "29.0", "2.9e1", "2.9E+1"])
+def test_the_same_number_written_another_way_is_the_same(number: str) -> None:
+    answer = '{"age": ' + number + "}"
+    assert check("Extract age 29 as JSON", answer, expression="{'age': 29}") == "ok"
+    assert check("Add 12 and 17, JSON", answer, expression="12 + 17", field="age") == "ok"
+
+
+@pytest.mark.parametrize(
+    ("answer", "field", "outcome"),
+    [
+        ('{"total": 29}', "", "ok"),
+        ('{"total": 28}', "", "wrong"),
+        ('{"total": 28, "id": 29}', "", "not checked"),  # which one is the result?
+        ('{"total": 28, "id": 29}', "total", "wrong"),
+        ('{"total": 29, "id": 5}', "total", "not checked"),  # where does the 5 come from?
+        ('{"a": 12, "b": 17, "total": 29}', "total", "ok"),
+        ('{"a": 12, "b": 17, "total": 29}', "", "not checked"),
+        ('{"total": 29, "note": "12 + 17 = 29"}', "total", "ok"),
+        ('{"total": 28, "note": "12 + 17 = 29"}', "total", "wrong"),
+        ('{"total": "28, or 29"}', "total", "not checked"),
+        ('{"total": null}', "total", "wrong"),
+        ('{"result": {"total": 29}}', "total", "ok"),
+        ('[{"total": 29}, {"total": 28}]', "total", "not checked"),
+        ('{"total": 29, "total": 28}', "total", "not checked"),
+        ('{"id": 29}', "total", "not checked"),
+        ('```json\n{"total": 28, "id": 29}\n```', "total", "wrong"),
+        ('Here it is: {"total": 28, "id": 29}', "total", "wrong"),
+        ('{"total": 29, "even": true}', "total", "not checked"),
+    ],
+)
+def test_the_result_must_stand_in_its_own_json_field(answer: str, field: str, outcome: str) -> None:
+    assert check(MATHS, answer, expression="12 + 17", field=field) == outcome
+
+
+@pytest.mark.parametrize(
+    "sham", ["+28", "- -28", "28 + 0", "0 + 28", "28 * 1", "max(28)", "round(28.0)", "sum([28])"]
+)
+def test_a_result_dressed_up_as_a_calculation_is_not_trusted(sham: str) -> None:
+    assert check(MATHS, '{"total": 28}', expression=sham) == "not checked"
+
+
+def test_a_word_dressed_up_as_a_calculation_is_not_trusted() -> None:
+    prompt = "Write 'abc' backwards. How many letters stay in place?"
+    assert check(prompt, "bca", expression="'bca'.strip()") == "not checked"
+    assert check(prompt, "cba", expression="'abc'[::-1]") == "ok"
+
+
+def test_big_results_are_compared_exactly() -> None:
+    prompt = "What is 9007199254740992 + 1?"
+    assert check(prompt, "9007199254740993", expression="9007199254740992 + 1") == "ok"
+    assert check(prompt, "9007199254740992", expression="9007199254740992 + 1") == "wrong"
+    assert check("What is 2 ** 900?", "2", expression="2 ** 900") == "wrong"
+    assert check("What is 1 / 0.0?", "0", expression="1e308 * 10") == "not checked"
 
 
 @pytest.mark.parametrize(
@@ -187,11 +292,22 @@ def test_calculations_are_checked_as_before(
 
 def test_a_yes_or_no_result_the_answer_cannot_be_compared_with_is_not_checked() -> None:
     prompt = "Is 0.1 + 0.2 equal to 0.3 in Python? JSON with key equal."
-    assert check(prompt, '{"equal": true}', expression="0.1 + 0.2 == 0.3") == "not checked"
+    said = {"expression": "0.1 + 0.2 == 0.3"}
+    assert check(prompt, "0.1 + 0.2 makes 0.3", **said) == "not checked"
+    assert check(prompt, '{"equal": "perhaps"}', **said) == "not checked"
+    assert check(prompt, '{"equal": true}', **said) == "wrong"
+    assert check(prompt, '{"equal": false}', **said) == "ok"
     result = search(prompt, '{"equal": true}', expression="0.1 + 0.2 == 0.3")
     assert result.fix is None, result.explain()
     assert check(prompt, "No, it is not.", expression="0.1 + 0.2 == 0.3") == "ok"
     assert check(prompt, "Yes, it is.", expression="0.1 + 0.2 == 0.3") == "wrong"
+
+
+def test_an_amount_the_judge_cannot_work_out_is_not_checked() -> None:
+    # a live judge said "not_computable" here (2027-01-02), and the wrong 30 passed
+    prompt = 'How many days are there from 2027-01-02 to 2027-01-30? JSON with key "days".'
+    assert check(prompt, '{"days": 30}', label="not_computable") == "not checked"
+    assert check("How many days has a week? 1 word", "Seven", label="not_computable") == "ok"
 
 
 def test_the_judge_is_told_that_copying_is_not_a_calculation() -> None:

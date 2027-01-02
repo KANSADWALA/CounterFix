@@ -9,7 +9,10 @@ No public name was removed. What can change for you:
   when it was wrong. Run the search again for fixes verified on arithmetic or counting.
 * **`diagnose()` can report the F8 check as not done** (`report.unavailable["computation"]`) where it
   reported nothing before.
-* **More fixes can be verified on prompts that only copy numbers**, such as an age put into JSON.
+* **A JSON answer needs its result in the right field.** When the prompt asks for a calculation
+  and the answer holds other numbers that the prompt does not explain, the run is not checked.
+* **More fixes can be verified on prompts that clearly only copy numbers**, such as an age put
+  into JSON.
 * **Notes on runs that could not be checked** now include the reason in brackets. Code that
   compares the whole text needs updating.
 
