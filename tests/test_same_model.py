@@ -19,7 +19,7 @@ from counterfix.evals.fixing import fix_item
 from counterfix.evals.metrics import get_metric
 from counterfix.judges.budget import counted
 from counterfix.judges.llm import JudgePanel, LLMJudge
-from counterfix.judges.same_model import names_a_router, same_model
+from counterfix.judges.model_names import may_be_same_model, names_a_router, same_model
 from counterfix.runtime.perf import speed_fix
 
 PROMPT = "Return the user as JSON with keys name and age: Priya, 29."
@@ -197,6 +197,11 @@ def test_router_names() -> None:
     assert names_a_router("openrouter:openrouter/free")
     assert names_a_router("OpenRouter/Auto@https://openrouter.ai/api/v1")
     assert names_a_router("openrouter/free:online")
+    assert names_a_router("openrouter:openrouter/free:online")
+    assert names_a_router("openrouter:openrouter/auto:online@https://openrouter.ai/api/v1")
+    assert names_a_router("litellm_proxy/openrouter/openrouter/auto:nitro")
+    assert names_a_router("openrouter:free")
+    assert not names_a_router("openrouter/free-ai/some-model")  # an owner, not the router
     assert not names_a_router("openrouter/owl-alpha")  # a real model published by OpenRouter
     assert not names_a_router("google/gemma-4-31b-it:free")
 
@@ -382,6 +387,71 @@ def test_an_answer_under_an_unknown_name_cannot_vouch_for_the_judge(
     """Only a judge of a different, known family may decide a safety check."""
     result = relation(call(GPT), "gemini:gemini-3.5-flash", answers)
     assert result.judge_relation == expected
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("gemini-2.0-flash", "gemini:gemini-2.0-flash-001"),
+        ("claude-3-5-sonnet@20241022", "claude-3-5-sonnet-20241022"),
+        ("gpt-4o-2024-05-13", "gpt-4o-2024-08-06"),  # kept apart in a search, not as a judge
+        ("gemini-3.5-flash", "gemini-flash-latest"),  # Gemini answers under the alias
+        ("claude-sonnet-4-5-20250929", "~anthropic/claude-sonnet-latest"),
+        ("qwen2.5:7b", "ollama:qwen2.5"),
+        ("qwen2.5:7b", "ollama:qwen2.5:latest"),
+        ("openai/gpt-oss-120b", "groq/openai/gpt-oss-120b@https://api.example/v1"),
+    ],
+)
+def test_a_judge_that_might_be_the_model_being_fixed_is_self(a: str, b: str) -> None:
+    from counterfix.judges.auto import model_relation
+
+    assert may_be_same_model(a, b) and may_be_same_model(b, a)
+    assert model_relation(a, b) == model_relation(b, a) == "self"
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("gemini-3.5-flash", "gemini-3.5-flash-lite"),
+        ("gemini-3.5-flash-lite", "gemini-flash-latest"),
+        ("gpt-4o", "gpt-4o-mini-2024-07-18"),
+        ("qwen2.5:7b", "ollama:qwen2.5:3b"),
+        ("claude-opus-4-5", "claude-sonnet-latest"),
+    ],
+)
+def test_a_sibling_model_is_still_only_the_same_family(a: str, b: str) -> None:
+    from counterfix.judges.auto import model_relation
+
+    assert model_relation(a, b) == model_relation(b, a) == "same_family"
+
+
+@pytest.mark.parametrize("allowed", [False, True])
+def test_a_judge_only_fix_needs_your_consent_when_the_judge_might_be_the_model(
+    allowed: bool,
+) -> None:
+    from _scripted import Judge, record
+
+    target, prompt = "gemini-2.0-flash-001", "Who wrote Hamlet?"
+    original = record(prompt, "Christopher Marlowe wrote Hamlet.")
+    original.model = target
+
+    class Corrected:
+        name = "corrected"
+
+        def complete(self, messages: Any, **params: Any) -> CallRecord:
+            same = len(messages) == 1 and messages[0].content == prompt
+            who = "Christopher Marlowe" if same else "Shakespeare"
+            new = record(prompt, f"{who} wrote Hamlet.")
+            new.model = target
+            return new
+
+    judge = Judge(
+        {"F4_hallucination": lambda text: "contains_false" if "Marlowe" in text else None},
+        name="gemini:gemini-2.0-flash",
+    )
+    result = fix(original, Corrected(), judge=judge, allow_self_judge=allowed)
+    assert result.judge_relation == "self"
+    assert (result.fix is not None) is allowed, result.explain()
 
 
 # --- the other two searches

@@ -21,7 +21,9 @@ Verdict (stricter; the statistical test did not change)
 - The judge must stay one model too. A verdict from another model than its earlier ones, or
   from another maker than the judge you chose, counts as a judge error. `judge_relation` now
   goes by the model that really answered, so a judge that turns out to be the model being
-  fixed is reported as `self`.
+  fixed is reported as `self`. So is a judge whose name only might be that model:
+  `gemini-2.0-flash` and `gemini-2.0-flash-001`, `qwen2.5` and `qwen2.5:7b`,
+  `gemini-flash-latest` and `gemini-3.5-flash`. As before, `allow_self_judge=True` accepts it.
 - New `FixResult.models`: the models that answered the re-runs (empty when no answer said).
 
 Fixes

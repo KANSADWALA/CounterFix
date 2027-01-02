@@ -27,6 +27,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, NamedTuple, cast
 
 from counterfix.judges.base import Judge
+from counterfix.judges.model_names import may_be_same_model
 
 ENV_VAR = "COUNTERFIX_JUDGE"
 KEY_ORDER = ("groq", "gemini", "openai", "openrouter")
@@ -290,7 +291,7 @@ def model_relation(judge_model: str, target_model: str | None) -> JudgeRelation:
     if not judge_model or not target_model:
         return "unknown"
     j, t = normalise_model(judge_model), normalise_model(target_model)
-    if _same_model(j, t):
+    if _same_model(j, t) or may_be_same_model(judge_model, target_model):
         return "self"
     ji, ti = model_identity(judge_model), model_identity(target_model)
     if ji.conflicting or ti.conflicting:

@@ -109,7 +109,8 @@ be answered by the same model, as the provider names it in each answer:
   do two owners (`team-a/custom-7b`, `team-b/custom-7b`);
 * when the failed call does not say which model answered, the name it asked for is used;
 * the judge must stay one model too. A verdict from another one counts as a judge error, and
-  `result.judge_relation` goes by the model that really answered as the judge;
+  `result.judge_relation` goes by the model that really answered as the judge. Here names
+  that only might be one model (`gemini-2.0-flash` and `gemini-2.0-flash-001`) count as `self`;
 * `result.models` lists the models that answered. When a provider leaves the name out,
   counterfix uses the name the call asked for. When a `caller=` of your own returns no name at
   all, `result.models` is empty and this check could not be made.
