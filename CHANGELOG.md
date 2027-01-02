@@ -2,6 +2,12 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- When the plain retry passes too often, `result.stopped` now says that this holds for the
+  number of runs used, and suggests more: `fix(runs=12, max_runs=60)`. Before, it read as if
+  no change could ever be shown to do better. What counts as verified did not change.
+
 ## 0.5.6 (2027-01-01)
 
 **Correctness patch from an external review of 0.5.5 and three retests of its fixes.** All the

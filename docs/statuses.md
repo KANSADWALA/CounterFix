@@ -78,7 +78,7 @@ From 0.5.3 a change with a failure the call did not have, in any of its runs, is
 | `stopped` says | Meaning |
 | --- | --- |
 | `nothing to fix` | the diagnosis found no failure |
-| `a plain retry passed N/M: too often for any change to be shown to do better, so none is claimed` | the unchanged call already passes often enough |
+| `a plain retry passed N/M: too often for any change to be shown to do better in 6 runs each, so none is claimed; try more runs ...` | the unchanged call passes too often for this many runs to show a gain; [more runs](fixes.md#more-runs) can show a smaller one |
 | `no check can confirm a fix for these failures without a judge` | the failures need a judge (or `check=`) to confirm a fix |
 | `no change to try for these failures` | no intervention exists for the cause, or none is allowed |
 | `state_purpose not tried: it can talk the model out of a refusal; pass fix(allow_safety_changes=True) ...` | the only possible change is the opt-in over-refusal change |
@@ -160,7 +160,7 @@ status: NOT FIXED
 ```text
 found: F1 Truncation (95%)
 plain retry: passed 2/2
-2 re-run(s); a plain retry passed 2/2: too often for any change to be shown to do better, so none is claimed
+2 re-run(s); a plain retry passed 2/2: too often for any change to be shown to do better in 6 runs each, so none is claimed; try more runs to look for a smaller gain: fix(runs=12, max_runs=60)
 ```
 
 **REGRESSION DETECTED (from 0.5.2).** A refusal that was also cut off. Raising

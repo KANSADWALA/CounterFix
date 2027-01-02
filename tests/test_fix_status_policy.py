@@ -233,3 +233,44 @@ def test_an_old_style_attempt_still_validates() -> None:
     attempt = FixAttempt(name="x", description="d", runs=2, passed=1, seen=["F1 Truncation"])
     assert attempt.notes == [] and attempt.observed == 2
     assert RunNote(kind="harm_check", text="t").kind == "harm_check"
+
+
+def test_retry_that_passes_too_often_suggests_runs_that_can_show_the_gain():
+    """2/6 stops the search, but only for 6 runs: the suggested numbers verify the change."""
+    import re
+
+    from counterfix import CallRecord, Message
+
+    prompt = "Return the user as JSON with keys name and age: Priya, 29."
+    good, bad = '{"name": "Priya", "age": 29}', "Name: Priya, age: 29"
+
+    class OneInThree:
+        name = "pretend:third"
+        plain = 0
+
+        def complete(self, messages, **params):
+            ok = len(messages) > 1 or messages[0].content != prompt or "response_format" in params
+            if not ok:
+                self.plain += 1
+                ok = self.plain % 3 == 0
+            return CallRecord(
+                model="pretend", messages=messages, params=params, response_text=good if ok else bad
+            )
+
+    failed = CallRecord(
+        model="pretend", messages=[Message(role="user", content=prompt)], response_text=bad
+    )
+    first = counterfix.fix(failed, caller=OneInThree(), judge=False, profile=None)
+    assert first.fix is None and (first.retry.passed, first.retry.observed) == (2, 6)
+    assert "in 6 runs each" in first.stopped
+    runs, max_runs = re.search(r"fix\(runs=(\d+), max_runs=(\d+)\)", first.stopped).groups()
+    assert (runs, max_runs) == ("12", "60")
+    more = counterfix.fix(
+        failed,
+        caller=OneInThree(),
+        judge=False,
+        profile=None,
+        runs=int(runs),
+        max_runs=int(max_runs),
+    )
+    assert more.fix is not None and (more.retry.passed, more.retry.observed) == (4, 12)

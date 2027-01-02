@@ -16,7 +16,7 @@ plain retry passed    the change passed    verified?
 0/6                   6/6 or 5/6           yes
 0/6                   4/6                  no (p=0.03)
 1/6                   6/6                  yes
-2/6                   6/6                  no: a retry passes too often to tell
+2/6                   6/6                  no: too often to tell in 6 runs
 ====================  ===================  ===========
 
 What it does not mean: that the change works on other prompts, or on this prompt every

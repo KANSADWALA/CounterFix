@@ -56,8 +56,9 @@ The plain retry and every candidate are scored by the same rule, so the comparis
 LLM output varies. If the unchanged call already passes some of the time, a change that
 "worked" may have done nothing. counterfix re-runs the unchanged call first:
 
-- If it passes too often (for example 2 of 2), no change can be shown to do better, so
-  nothing is claimed and `result.stopped` says so.
+- If it passes too often (for example 2 of 2), no change can be shown to do better in
+  that many runs, so nothing is claimed and `result.stopped` says so. [More
+  runs](fixes.md#more-runs) can show a smaller gain.
 - Otherwise each candidate is re-run, and it is **verified** only if a one-sided Fisher
   exact test finds that it passed more often than the plain retry, at `alpha` (0.05)
   divided by the number of changes the search may try (the Bonferroni correction).
@@ -69,7 +70,7 @@ With 6 runs each and three changes allowed (level 0.0167):
 | 0/6 | 6/6 or 5/6 | yes |
 | 0/6 | 4/6 | no (p = 0.03) |
 | 1/6 | 6/6 | yes |
-| 2/6 or more | any | no: the retry passes too often to tell |
+| 2/6 or more | any | no: the retry passes too often to tell in 6 runs |
 
 Runs stop early once more runs cannot change the verdict, so counts such as 5/5 are
 common. Re-runs are assumed independent: at temperature 0, or with cached replies, six

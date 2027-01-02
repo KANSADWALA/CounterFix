@@ -876,7 +876,9 @@ def fix(
         if retry.verified:
             result.stopped = (
                 f"a plain retry passed {retry.passed}/{retry.observed}: too often for any "
-                "change to be shown to do better, so none is claimed"
+                f"change to be shown to do better in {runs} runs each, so none is claimed; try "
+                "more runs to look for a smaller gain: "
+                f"fix(runs={2 * runs}, max_runs={2 * max_runs})"
             )
             return result
     if profile == "auto":
