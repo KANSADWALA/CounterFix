@@ -16,8 +16,8 @@ from counterfix.detect.basic import LENGTH_REASONS
 from counterfix.detect.computed import (
     Unclear,
     answer_contains as answer_contains,
-    asks_for_an_amount,
     gives_its_result,
+    needs_calculation,
     only_copied,
     states_result,
     written_data,
@@ -325,13 +325,14 @@ class ComputationCheck(_JudgeCheck):
     def check(self, record: CallRecord, config: Config) -> list[Finding]:
         if not record.answer_text:
             raise SkipCheck("no answer to check")
-        if not _COMPUTE_HINT.search(record.prompt_text):
+        needed = needs_calculation(record.prompt_text)
+        if not needed and not _COMPUTE_HINT.search(record.prompt_text):
             raise SkipCheck("no computation in the request")
         verdict = self._ask(tasks.computation(record))
         expression = str(verdict.extra.get("expression") or "").strip()
         if verdict.label != "computable":
-            if asks_for_an_amount(record.prompt_text):  # "how many days from ... to ...?"
-                raise CheckUnavailable("the judge could not write the calculation")
+            if needed:  # the judge is mistaken, or cannot write it as an expression
+                raise CheckUnavailable("the judge gave no calculation for a request that needs one")
             return []
         if not expression:  # not "nothing wrong": the answer was never compared (0.5.8)
             raise CheckUnavailable("the judge gave no calculation to check the answer with")

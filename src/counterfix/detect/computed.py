@@ -97,23 +97,44 @@ def _one_of_each(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return dict(pairs)
 
 
-_DECODER = json.JSONDecoder(parse_float=Decimal, parse_int=Decimal, object_pairs_hook=_one_of_each)
+def _exact(raw: str) -> Decimal:
+    value = Decimal(raw)
+    if abs(value.adjusted()) > 5000:  # written out, 1e999999999 would fill the memory
+        raise InvalidOperation
+    return value
 
 
-def read_json(answer: str) -> Any:
-    """The JSON of an answer with its numbers exact, or ``_NO_JSON``. An object inside other
-    text counts too."""
+_DECODER = json.JSONDecoder(parse_float=_exact, parse_int=_exact, object_pairs_hook=_one_of_each)
+
+
+def _split_json(answer: str) -> tuple[Any, str]:
+    """The JSON of an answer with its numbers exact, or ``_NO_JSON``, and the text around it.
+    An object inside other text counts too."""
     fenced = _FENCED.match(answer)
     text = (fenced[1] if fenced else answer).strip()
     at = 0 if text[:1] in ("{", "[") else text.find("{")
     if at < 0:
-        return _NO_JSON
+        return _NO_JSON, text
     try:
-        return _DECODER.raw_decode(text, at)[0]
+        data, end = _DECODER.raw_decode(text, at)
     except Unclear:
         raise
-    except (ValueError, RecursionError, InvalidOperation):
-        return _NO_JSON
+    except InvalidOperation as exc:
+        raise Unclear("the answer has a number too large to compare") from exc
+    except (ValueError, RecursionError):
+        return _NO_JSON, text
+    return data, f"{text[:at]} {text[end:]}"
+
+
+def _same(one: Any, other: Any) -> bool:
+    """Equal in value and in JSON type, all the way down (in Python ``True == 1``)."""
+    if type(one) is not type(other):
+        return False
+    if isinstance(one, dict):
+        return one.keys() == other.keys() and all(_same(one[k], other[k]) for k in one)
+    if isinstance(one, list):
+        return len(one) == len(other) and all(map(_same, one, other))
+    return bool(one == other)
 
 
 def _leaves(data: Any, key: str = "") -> Iterator[tuple[str, Any]]:
@@ -132,13 +153,58 @@ def _plain(value: Any) -> str:
     return format(value, "f") if isinstance(value, Decimal) else str(value)
 
 
+_KEY = re.compile(
+    r"\b(?:key|field)\b\s{0,9}(?:named|called|is|[:=])?\s{0,9}(?:\"([^\"]+)\"|'([^']+)'|`([^`]+)`|(\w+))",
+    re.IGNORECASE,
+)
+
+
+def the_requested_key(request: str) -> str:
+    """The key when the request asks for exactly one by name ("with key total"), else ""."""
+    found = _KEY.findall(request)
+    if len(found) != 1 or len(re.findall(r"\b(?:keys?|fields?)\b", request, re.IGNORECASE)) != 1:
+        return ""
+    return str(next(name for name in found[0] if name))
+
+
+def _in_field(value: Any, expected: Any, request: str) -> bool:
+    """Whether the whole value of a JSON field is ``expected``. Raises :class:`Unclear` when
+    the value only mentions it ("not 29", "12 or 29")."""
+    if isinstance(expected, bool):
+        word = value.strip().lower() if isinstance(value, str) else value
+        if isinstance(word, str):
+            word = {"yes": True, "true": True, "no": False, "false": False}.get(word)
+        if not isinstance(word, bool):
+            raise Unclear("a yes/no result, but the field is not yes or no")
+        return word == expected
+    if not isinstance(value, str | Decimal):  # true is not 1, and null is no answer
+        return False
+    text = _plain(value)
+    if isinstance(expected, str):
+        if text == expected:
+            return True
+        if expected.strip().lower() in text.lower():
+            raise Unclear("the field holds more than the result, or writes it another way")
+        return False
+    if isinstance(value, str):
+        text = normalise_numbers(value).strip()
+        if text[:1] in "$\u20ac\u00a3\u20b9" and text[:1] in request:
+            text = text[1:].strip()
+        alone = text.lower() in _WORDS or (_NUMBER.fullmatch(text) and not re.match(r"-?0\d", text))
+        if not alone:
+            if answer_contains(text, expected):
+                raise Unclear("the field holds more than the result")
+            return False
+    return answer_contains(text, expected)
+
+
 def states_result(answer: str, expected: Any, request: str, field: str = "") -> bool:
-    """Whether ``answer`` gives ``expected``. In a JSON answer it must stand in its own field
-    (``field`` is the key the judge names); "29" under another key is not the total. Raises
-    :class:`Unclear` when that cannot be told."""
+    """Whether ``answer`` gives ``expected``. In a JSON answer it must be the whole value of
+    its own field: the key the request or the judge (``field``) names. "29" under another key
+    is not the total. Raises :class:`Unclear` when that cannot be told."""
     if isinstance(expected, float) and not math.isfinite(expected):
         raise Unclear("the calculation has no finite result")
-    data = read_json(answer)
+    data, around = _split_json(answer)
     if data is _NO_JSON:
         if not isinstance(expected, bool):
             return answer_contains(answer, expected)
@@ -147,40 +213,73 @@ def states_result(answer: str, expected: Any, request: str, field: str = "") -> 
             raise Unclear("a yes/no result, but the answer does not start with yes or no")
         return said == expected
     leaves = list(_leaves(data))
-    named = [i for i, (key, _) in enumerate(leaves) if field and key.lower() == field.lower()]
-    if len(named) == 1:
-        at = named[0]
-    elif len(leaves) == 1 and not (field and re.search(rf"\b{re.escape(field)}\b", request)):
-        at = 0
-    else:
-        raise Unclear("the answer has several fields and the result belongs to none for certain")
-    value = leaves[at][1]
-    if isinstance(expected, bool):
-        said = value if isinstance(value, bool) else yes_no(str(value))
-        if said is None:
-            raise Unclear("a yes/no result, but the field is not yes or no")
-        right = said == expected
-    elif value is None or isinstance(value, bool):
-        right = False
-    else:
-        right = answer_contains(_plain(value), expected)
-    if right:  # one calculation says nothing about other values the model worked out
-        known = _values(request)
-        if isinstance(expected, int | float) and not isinstance(expected, bool):
-            known.add(Decimal(expected))
-        for i, (_, other) in enumerate(leaves):
-            unsure = isinstance(other, bool) or not _values(_plain(other)) <= known
-            if unsure and (i != at or isinstance(other, str)):
-                raise Unclear("the answer has other values that were not checked")
-    return right
+    asked = the_requested_key(request)
+    if asked and field and asked != field:
+        raise Unclear("the request and the judge name different fields for the result")
+    key = asked or field
+    named = [i for i, (name, _) in enumerate(leaves) if name == key]  # "" is a bare list's value
+    if len(named) != 1:
+        raise Unclear("it is not clear which field of the answer holds the result")
+    at = named[0]
+    if not _in_field(leaves[at][1], expected, request):
+        return False
+    # one calculation says nothing about other values the model worked out
+    known = _values(request)
+    if isinstance(expected, int | float):
+        known.add(Decimal(expected))
+    if not _values(around) <= known:
+        raise Unclear("the text around the JSON has other numbers")
+    for i, (name, other) in enumerate(leaves):
+        if i == at:
+            continue
+        text = _plain(other)
+        worked_out = (
+            isinstance(other, bool)
+            or not _values(text) <= known
+            or (isinstance(other, Decimal) and _has_work(name))
+            or (isinstance(expected, str) and text.lower() not in request.lower())
+        )
+        if worked_out:
+            raise Unclear("the answer has other values that were not checked")
+    return True
 
 
+# --- requests that need a calculation whatever the judge says
+
+_N = (
+    r"(?:(?<![\d,.])\d[\d,.]{0,40}|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty"
+    r"(?:-\w+)?|(?:a )?hundred|(?:a )?thousand)\b)"
+)
+_DO = r"\b(?:calculate|compute|evaluate|solve|work out|what(?: is|'s)|return|give(?: me)?|find)\s+"
+_ARITHMETIC = re.compile(
+    rf"\d\)?\s*(?:[*\u00d7\u00f7^]|\*\*)\s*\(?-?\d|\d\)?\s*\+\s*\(?\d|\d\)?\s+[-\u2212/]\s+\(?\d"
+    rf"|{_DO}\(?\d[\d,.]{{0,40}}\s*[-\u2212/x]\s*\d"  # "12-3" alone may be a range
+    rf"|{_N}\s+(?:plus|minus|times|multiplied by|divided by|over|modulo|mod)\s+{_N}"
+    rf"|\badd\s+(?:up\b|together\b|{_N}\s+(?:\w+\s+)?(?:and|to|,)\s+{_N}|(?:the|these)\s+(?:\w+\s+)?numbers)"
+    rf"|\bdivide\b.{{0,40}}\bby\b|(?:%|\bpercent)\s+(?:of|off)\b"
+    rf"|\bdifference between\s+{_N}"
+    rf"|\b(?:double|triple|twice|half of)\s+{_N}|{_N}\s+(?:squared|cubed)\b"
+    rf"|\b(?:square|cube) (?:root )?of\b|\bto the power\b|\braised to\b"
+    rf"|\b(?:revers(?:e|ed)|backwards)\b"
+    rf"|\bhow many (?:\w+ )?(?:letters|characters|digits|times|words)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+_ON_NUMBERS = re.compile(  # these need a number somewhere in the request too
+    r"\b(?:calculat(?:e|ing)|comput(?:e|ing)|multiply|subtract|"
+    r"(?:sum|average|mean|median|product|total)\s+of)\b",
+    re.IGNORECASE,
+)
 _AMOUNT = re.compile(r"\bhow (?:many|much|long|old|far)\b", re.IGNORECASE)
 
 
-def asks_for_an_amount(request: str) -> bool:
-    """A "how many" question with two or more numbers in it: most likely it has to be worked
-    out, even when the judge cannot write that as an expression (days between two dates)."""
+def needs_calculation(request: str) -> bool:
+    """Whether the request clearly asks for arithmetic or exact letter work, or is a "how many"
+    question with two or more numbers in it (days between two dates)."""
+    if _ARITHMETIC.search(request):
+        return True
+    if _ON_NUMBERS.search(request) and re.search(_N, request, re.IGNORECASE):
+        return True
     return bool(_AMOUNT.search(request)) and len(_numbers(request)) >= 2
 
 
@@ -275,7 +374,8 @@ def only_copied(request: str, written: Any, answer: str) -> bool:
     True needs positive evidence for all of it: every value the judge wrote stands in the
     request, every number of the request is used once, what is left of the request is known
     copying words, and the answer is the same data under the same keys."""
-    if not isinstance(written, dict | list) or read_json(answer) != written:
+    data, around = _split_json(answer)
+    if not isinstance(written, dict | list) or not _same(data, written) or _values(around):
         return False
     leaves = list(_leaves(written))
     keys = {key for key, _ in leaves if key}

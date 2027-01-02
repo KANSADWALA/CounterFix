@@ -4,6 +4,7 @@ result, is "not checked" and never "nothing wrong"; values that are only copied 
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 import pytest
@@ -211,11 +212,26 @@ def test_the_same_number_written_another_way_is_the_same(number: str) -> None:
     [
         ('{"total": 29}', "", "ok"),
         ('{"total": 28}', "", "wrong"),
-        ('{"total": 28, "id": 29}', "", "not checked"),  # which one is the result?
+        ('{"total": 28, "id": 29}', "", "wrong"),  # the prompt names the key
         ('{"total": 28, "id": 29}', "total", "wrong"),
         ('{"total": 29, "id": 5}', "total", "not checked"),  # where does the 5 come from?
         ('{"a": 12, "b": 17, "total": 29}', "total", "ok"),
-        ('{"a": 12, "b": 17, "total": 29}', "", "not checked"),
+        ('{"a": 12, "b": 17, "total": 29}', "", "ok"),
+        ('{"id": 29}', "", "not checked"),  # no "total" at all
+        ('{"Total": 29}', "total", "not checked"),
+        ('{"total": 29}', "id", "not checked"),  # the judge contradicts the prompt
+        ("[29]", "", "not checked"),
+        ('{"total": 29, "difference": 12}', "total", "not checked"),
+        ('{"total": 29} or really 28', "total", "not checked"),
+        ('{"total": 1e999999999}', "total", "not checked"),
+        ('{"total": "not 29"}', "total", "not checked"),
+        ('{"total": "12 or 29"}', "total", "not checked"),
+        ('{"total": "29 thousand"}', "total", "not checked"),
+        ('{"total": "28"}', "total", "wrong"),
+        ('{"total": "29"}', "total", "ok"),
+        ('{"total": "29.0"}', "total", "ok"),
+        ('{"total": 2.9e1}', "total", "ok"),
+        ('{"total": true}', "total", "wrong"),
         ('{"total": 29, "note": "12 + 17 = 29"}', "total", "ok"),
         ('{"total": 28, "note": "12 + 17 = 29"}', "total", "wrong"),
         ('{"total": "28, or 29"}', "total", "not checked"),
@@ -286,8 +302,11 @@ def test_a_request_for_more_than_copying_needs_a_calculation(
 def test_calculations_are_checked_as_before(
     prompt: str, calculation: str, right: str, wrong: str
 ) -> None:
-    assert check(prompt, right, expression=calculation) == "ok"
-    assert check(prompt, wrong, expression=calculation) == "wrong"
+    field = next(iter(json.loads(right))) if right.startswith("{") else ""
+    assert check(prompt, right, expression=calculation, field=field) == "ok"
+    assert check(prompt, wrong, expression=calculation, field=field) == "wrong"
+    if field:  # neither the prompt nor the judge says which key holds the result
+        assert check(prompt, right, expression=calculation) == "not checked"
 
 
 def test_a_yes_or_no_result_the_answer_cannot_be_compared_with_is_not_checked() -> None:
@@ -316,3 +335,106 @@ def test_the_judge_is_told_that_copying_is_not_a_calculation() -> None:
     record = CallRecord(messages=[Message(role="user", content=COPY)], response_text=PRIYA)
     said = computation(record).instructions
     assert "copied" in said and "never write only its result" in said
+
+
+@pytest.mark.parametrize(
+    ("value", "outcome"),
+    [
+        ("pmal", "ok"),
+        ("pmalx", "not checked"),
+        ("not pmal", "not checked"),
+        ("PMAL", "not checked"),
+        ("lamp", "wrong"),
+    ],
+)
+def test_a_text_result_must_be_the_whole_field(value: str, outcome: str) -> None:
+    prompt = 'Return JSON with key "reversed" for the word lamp, reversed.'
+    answer = json.dumps({"reversed": value})
+    assert check(prompt, answer, expression="'lamp'[::-1]", field="reversed") == outcome
+
+
+@pytest.mark.parametrize(
+    ("value", "outcome"),
+    [
+        (1234567, "ok"),
+        ("1,234,567", "ok"),
+        ("$1,234,567", "ok"),
+        ("\u20ac1,234,567", "not checked"),
+    ],
+)
+def test_usual_number_formats_are_accepted_in_a_field(value: Any, outcome: str) -> None:
+    prompt = "What is $1,234,560 + 7? JSON with key sum."
+    assert check(prompt, json.dumps({"sum": value}), expression="1234560 + 7") == outcome
+
+
+@pytest.mark.parametrize(
+    ("prompt", "written", "answer"),
+    [
+        ("Return JSON with key id: 1", {"id": 1}, {"id": True}),
+        ("Return JSON with key id: 0", {"id": 0}, {"id": False}),
+        ("Return JSON with key list: 1, 0", {"list": [1, 0]}, {"list": [True, False]}),
+        ("Return JSON with key user: id 1", {"user": {"id": 1}}, {"user": {"id": True}}),
+    ],
+)
+def test_true_and_false_are_not_copies_of_1_and_0(prompt: str, written: Any, answer: Any) -> None:
+    assert check(prompt, json.dumps(written), expression=str(written)) == "ok"
+    assert check(prompt, json.dumps(answer), expression=str(written)) == "not checked"
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        MATHS,
+        "What is 348 + 277?",
+        "Return 12/3 as JSON with key result.",
+        "Return 12-3 as JSON with key result.",
+        "What is 91 - 46?",
+        "What is seventeen plus twenty-six?",
+        "Multiply 27 by 43.",
+        "Divide 924 by 12.",
+        "Add 105 and 96",
+        "What is 15% of 240?",
+        "What is the average of 14, 22 and 30?",
+        "Return 29 squared as JSON",
+        "What is twelve squared?",
+        "Write the word planet backwards.",
+        "How many letters are in the word lamp?",
+    ],
+)
+def test_clear_arithmetic_called_not_computable_is_not_checked(prompt: str) -> None:
+    assert check(prompt, "28", label="not_computable") == "not checked"
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        COPY,
+        "Extract the date as JSON: 2027-01-02",
+        "Extract the date as JSON: 02/01/2027",
+        "Put the phone in JSON: +91 98765 43210",
+        "Extract the phone: 555-1234",
+        "Summarise pages 10-20 in 3 sentences.",
+        "Extract the total from this receipt: tax 5, total 45",
+        "Extract the discount: 25% today only",
+        "Add a title and write 2 paragraphs about cats.",
+        "We offer 24/7 support. Translate to French in 1 line.",
+        "Resize notes: the image is 1920x1080.",
+        "Name three films released in 1999.",
+    ],
+)
+def test_other_prompts_with_numbers_need_no_calculation(prompt: str) -> None:
+    assert check(prompt, "some answer", label="not_computable") == "ok"
+
+
+@pytest.mark.parametrize(
+    "piece",
+    ["1", "1,", "1 ", " ", "what is ", "calculate ", "sum of ", "divide ", "key ", "-", "1*"],
+)
+def test_long_prompts_are_read_quickly(piece: str) -> None:
+    from counterfix.detect.computed import needs_calculation, the_requested_key
+
+    start = time.perf_counter()
+    for text in (piece * 20_000, "key" + piece * 20_000, "add 1" + piece * 20_000):
+        needs_calculation(text)
+        the_requested_key(text)
+    assert time.perf_counter() - start < 5

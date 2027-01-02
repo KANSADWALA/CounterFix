@@ -14,13 +14,17 @@ Verdict (stricter; the statistical test did not change)
   be compared with. A run that is not checked never passes, so nothing is verified on it. An
   independent reviewer found the first case.
 - In a JSON answer, the result must stand in the field that holds it. `{"total": 28, "id": 29}`
-  no longer passes for 12 + 17. When it is not clear which field that is, or another number has
-  no explanation in the prompt, the run is not checked.
+  no longer passes for 12 + 17. When neither the prompt nor the judge names that field, when it
+  is missing, or when another number has no explanation in the prompt, the run is not checked.
+- The field must hold the result and nothing else: "not 29", "12 or 29" and "pmalx" (for "pmal")
+  are not accepted. Usual formats are (`"1,161"`, `29.0`, `2.9e1`).
+- `true` and `false` no longer count as copies of 1 and 0, at any depth.
 - Results dressed up as calculations (`+28`, `28 + 0`, `max(28)`) are not accepted.
 - Whole numbers are compared exactly, so two long IDs that differ in the last digit are
   different. `2.9e1` is read as 29.
-- A "how many" question with two or more numbers that the judge could not write as a calculation
-  (days between two dates) is not checked.
+- When the prompt clearly asks for arithmetic or letter work ("Calculate 12 + 17", "backwards")
+  and the judge says there is nothing to compute, the run is not checked. The same holds for a
+  "how many" question with two or more numbers (days between two dates).
 - Calculations asked for in words ("twelve plus five") are checked too.
 
 Fixes
@@ -37,7 +41,8 @@ The judge's F8 instructions changed. The F8 scores on the labelled set belong to
 first live check of the new ones on 50 synthetic prompts is in docs/results.md.
 
 Known limit: in an answer written as text, the check looks for the right number anywhere in it, so
-a wrong answer that also mentions the right number can still pass.
+a wrong answer that also mentions the right number can still pass. Arithmetic that is only implied
+("14 rows of 22 seats") is missed when the judge wrongly says there is nothing to compute.
 
 ## 0.5.7 (2027-01-02)
 
