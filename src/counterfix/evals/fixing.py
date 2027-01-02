@@ -86,7 +86,7 @@ def fix_item(
     from counterfix.judges.same_model import ModelChanged, SameModelCaller
 
     budget = Budget(max_runs)  # counts the calls really sent (H5)
-    caller = SameModelCaller(caller, budget, original=record.model)
+    caller = SameModelCaller(caller, budget, original=record.model or record.requested_model)
     result = ItemFix()
     checks = default_detectors()
     before = {f.failure_type for f in diagnosis.model_failures}

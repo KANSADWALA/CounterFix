@@ -302,6 +302,13 @@ def model_relation(judge_model: str, target_model: str | None) -> JudgeRelation:
     return "different_family"
 
 
+def _answered_as(judge: Any) -> list[str]:
+    """The models a counted judge's answers really came from (empty until it answered)."""
+    _, members = judge_structure(judge)
+    found = [getattr(getattr(m, "caller", None), "answered_by", None) for m in members]
+    return [name for names in found if isinstance(names, list) for name in names]
+
+
 def judge_relation(judge: Any, source: str, target_model: str | None) -> JudgeRelation:
     """How a judge relates to the model being fixed, decided per panel member and reported
     as the weakest: "self" (the same model), "same_family" (the same maker, by consistent
@@ -318,7 +325,8 @@ def judge_relation(judge: Any, source: str, target_model: str | None) -> JudgeRe
     models = judge_models(judge)
     if not models:
         return "unknown"
-    relations = [model_relation(m, target_model) for m in models]
+    # the name it was chosen by and, once it answered, the model that did: the weaker counts
+    relations = [model_relation(m, target_model) for m in [*models, *_answered_as(judge)]]
     return min(relations, key=lambda r: RELATION_RANK[r])
 
 

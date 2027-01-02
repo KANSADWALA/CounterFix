@@ -105,8 +105,11 @@ be answered by the same model, as the provider names it in each answer:
 * a change with such a run is never verified (`insufficient_evidence`). When it happens on the
   plain retry, the search stops at once. Both models are named in the result;
 * `gpt-4o-mini` and `gpt-4o-mini-2024-07-18` count as one model, and so do names that differ
-  only by provider, `:free` or `-latest`. Two different versions do not;
-* the judge must stay one model too. A verdict from another one counts as a judge error;
+  only by who serves them, an endpoint, `:free` or `-latest`. Two different versions do not, nor
+  do two owners (`team-a/custom-7b`, `team-b/custom-7b`);
+* when the failed call does not say which model answered, the name it asked for is used;
+* the judge must stay one model too. A verdict from another one counts as a judge error, and
+  `result.judge_relation` goes by the model that really answered as the judge;
 * `result.models` lists the models that answered. When a provider leaves the name out,
   counterfix uses the name the call asked for. When a `caller=` of your own returns no name at
   all, `result.models` is empty and this check could not be made.

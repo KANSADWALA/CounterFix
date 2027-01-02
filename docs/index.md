@@ -166,8 +166,8 @@ print(result.explain())
 Live with the 0.5 code before 0.5.3: Groq (target, judge, and through the LiteLLM
 callback), Gemini (target and judge) and a local Ollama (target). For 0.5.3 itself, one
 small Groq-only judge pilot with a scripted target
-([details](results.md#groq-only-pilot-of-the-053-code)). The 0.5.6 fixes and the 0.5.7
-changes were tested offline only. The other providers and integrations are
+([details](results.md#groq-only-pilot-of-the-053-code)). The 0.5.6 fixes were tested
+offline only; the 0.5.7 model-name rule also in 14 live calls each to Gemini and Ollama. The other providers and integrations are
 tested offline only (real SDKs against fake servers, or a library's mock mode). The
 independent measurement of fix success, run on the 0.5.4 code shortly before its release,
 covers 38 labelled failures and two models, so no general rate is claimed; it is in

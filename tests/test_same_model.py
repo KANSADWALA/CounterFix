@@ -159,6 +159,12 @@ def test_the_openai_client_path(reported: str | None) -> None:
         ("models/gemini-2.0-flash", "gemini-2.0-flash-001"),
         ("qwen2.5:latest", "qwen2.5"),
         ("QWEN2.5:3b", "ollama:qwen2.5:3b"),
+        ("gpt-oss-20b", "openai/gpt-oss-20b"),  # a namespace only one name gives
+        ("openrouter/google/gemma-4-31b-it", "google/gemma-4-31b-it:free"),
+        ("gpt-4o-2024-08-06@https://a.example/v1", "gpt-4o-20240806"),
+        ("claude-3-5-sonnet@20241022", "claude-3-5-sonnet-20241022"),  # Vertex AI
+        ("accounts/fireworks/models/llama-v3p3-70b", "llama-v3p3-70b"),
+        ("team-a/custom-7b:latest", "ollama:team-a/custom-7b"),
     ],
 )
 def test_two_names_of_one_model(a: str, b: str) -> None:
@@ -174,6 +180,11 @@ def test_two_names_of_one_model(a: str, b: str) -> None:
         ("qwen2.5:3b", "qwen2.5:7b"),
         ("openai/gpt-oss-20b", "openai/gpt-oss-120b"),
         ("llama-3.1-8b", "llama-3.3-8b"),
+        ("team-a/custom-7b", "team-b/custom-7b"),
+        ("groq:team-a/custom-7b", "openrouter/team-b/custom-7b:free"),
+        ("gpt-4o-2024-05-13@http://localhost", "gpt-4o-2024-08-06@http://localhost"),
+        ("claude-3-5-sonnet@20240620", "claude-3-5-sonnet@20241022"),
+        ("google/gemma-4-31b-it-20260402:free", "google/gemma-4-31b-it-20260901:free"),
     ],
 )
 def test_two_different_models(a: str, b: str) -> None:
@@ -183,8 +194,57 @@ def test_two_different_models(a: str, b: str) -> None:
 def test_router_names() -> None:
     assert names_a_router("openrouter/free") and names_a_router("openrouter/auto-beta")
     assert names_a_router("openrouter/openrouter/free")
+    assert names_a_router("openrouter:openrouter/free")
+    assert names_a_router("OpenRouter/Auto@https://openrouter.ai/api/v1")
+    assert names_a_router("openrouter/free:online")
     assert not names_a_router("openrouter/owl-alpha")  # a real model published by OpenRouter
     assert not names_a_router("google/gemma-4-31b-it:free")
+
+
+# --- cases from the independent review of the first version of this rule (2027-01-02)
+
+
+@pytest.mark.parametrize("asked", ["openrouter/free", "openrouter:openrouter/free", GPT])
+def test_a_failed_call_that_only_says_what_it_asked_for(asked: str) -> None:
+    """The name it asked for is then the only evidence: a router says nothing, and another
+    model's answers are not compared with it."""
+    result = fix(call(None, asked=asked), Provider(lambda changed, n: GEMMA))
+    assert result.fix is None and not result.attempts
+
+
+def test_a_failed_call_that_only_says_what_it_asked_for_and_got_it() -> None:
+    assert fix(call(None, asked=GPT), Provider(lambda changed, n: GPT)).fix is not None
+
+
+@pytest.mark.parametrize(
+    ("original", "changed_model"),
+    [
+        ("team-a/custom-7b", "team-b/custom-7b"),
+        ("gpt-4o-2024-05-13@http://localhost", "gpt-4o-2024-08-06@http://localhost"),
+        ("claude-3-5-sonnet@20240620", "claude-3-5-sonnet@20241022"),
+        # the failed call allows both names; the retry and the change still differ
+        ("gpt-4o", "gpt-4o-2024-08-06"),
+        ("custom-7b", "team-b/custom-7b"),
+    ],
+)
+def test_names_that_look_alike_are_not_one_model(original: str, changed_model: str) -> None:
+    swapped = Provider(lambda changed, n: changed_model if changed else original)
+    assert fix(call(original), swapped).fix is None
+
+
+def test_an_alias_of_your_own_with_both_names_recorded() -> None:
+    target = call("gpt-4o-2024-08-06", asked="support-prod")
+    result = fix(target, Provider(lambda changed, n: "gpt-4o-2024-08-06"))
+    assert result.fix is not None
+
+
+def test_evaluate_and_speed_use_the_name_asked_for_too() -> None:
+    target = call(None, '{"name": "Priya", "age": 29}', asked=GPT)
+    assert speed_fix(target, 100.0, caller=Provider(lambda c, n: GEMMA)).fix is None
+    target = call(None, asked="openrouter/free")
+    diagnosis = counterfix.diagnose(target, judge=False)
+    provider = Provider(lambda c, n: GEMMA)
+    assert fix_item(target, None, [get_metric("json_valid")], diagnosis, provider).fix is None
 
 
 # --- the judge
@@ -265,6 +325,63 @@ def test_a_judge_that_changes_mid_search_verifies_nothing() -> None:
     swapped = search(lambda n: "gemini-3.5-flash" if n < steady.judge_calls - 2 else "gemini-2-pro")
     assert swapped.fix is None, swapped.explain()
     assert "the judge changed during the search" in swapped.explain()
+
+
+def relation(target: CallRecord, asked: str, answers: str, model: str = GPT, **kw: Any) -> Any:
+    judge = LLMJudge(JudgeModel(lambda n: answers, asked))
+    return fix(target, Provider(lambda changed, n: model), judge=judge, **kw)
+
+
+@pytest.mark.parametrize("asked", ["gemini:gemini-3.5-flash", "my-own-judge"])
+def test_a_judge_that_really_is_the_model_being_fixed(asked: str) -> None:
+    target = "gemini-2.0-pro"
+    result = relation(call(target), asked, target, target)
+    assert result.judge_relation == "self"
+
+
+def test_a_judge_known_only_by_the_name_both_calls_asked_for() -> None:
+    """The judge is the deployment being fixed, under its own name."""
+    target = call("gpt-4o-2024-08-06", asked="support-prod")
+    result = relation(target, "support-prod", "support-prod", "gpt-4o-2024-08-06")
+    assert result.judge_relation == "self"
+
+
+def test_the_re_runs_can_show_that_the_judge_is_the_model_being_fixed() -> None:
+    result = relation(call(None), "gemini:gemini-3.5-flash", "gemini-3.5-flash", "gemini-3.5-flash")
+    assert result.judge_relation == "self"
+
+
+def test_a_judge_first_asked_after_its_relation_was_used_cannot_come_closer() -> None:
+    """With a diagnosis you made earlier, the judge's name settles what it may decide before
+    it answers anything; then an answer of the model being fixed is refused."""
+    target = call("gemini-2.0-pro")
+    diagnosis = counterfix.diagnose(
+        target, judge=LLMJudge(JudgeModel(lambda n: "gemini-3.5-flash"))
+    )
+    for asked, answers, verified in (
+        ("gemini:gemini-3.5-flash", "gemini-2.0-pro", False),
+        ("my-own-judge", "gemini-2.0-pro", False),
+        ("gemini:gemini-3.5-flash", "gemini-3.5-flash", True),
+        ("my-own-judge", "llama-3.3-70b", True),
+    ):
+        judge = LLMJudge(JudgeModel(lambda n, a=answers: a, asked))
+        provider = Provider(lambda changed, n: "gemini-2.0-pro")
+        result = fix(diagnosis, provider, judge=judge)
+        assert (result.fix is not None) is verified, result.explain()
+        assert (
+            verified or "not same_family" in result.explain() or "not unknown" in result.explain()
+        )
+
+
+@pytest.mark.parametrize(
+    ("answers", "expected"), [("gemini-3.5-flash", "different_family"), ("model-17", "unknown")]
+)
+def test_an_answer_under_an_unknown_name_cannot_vouch_for_the_judge(
+    answers: str, expected: str
+) -> None:
+    """Only a judge of a different, known family may decide a safety check."""
+    result = relation(call(GPT), "gemini:gemini-3.5-flash", answers)
+    assert result.judge_relation == expected
 
 
 # --- the other two searches

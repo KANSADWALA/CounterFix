@@ -14,11 +14,14 @@ Verdict (stricter; the statistical test did not change)
   router such as `openrouter/free`, a fallback, an alias that moved to a new version).
   `fix()`, `evaluate(fix=N)` and `speed_fix()` now stop using such a run: a change is never
   verified on it, and on the plain retry the search stops at once and names both models.
-- A provider prefix, a `:free` tag, `-latest` or a version that only one name gives do not
-  count as another model; two different versions do. A router's own name
-  (`openrouter/free`) does not say who answered, so nothing is verified on it.
+- Who serves a model, its endpoint, a `:free` or `-latest` tag, and an owner or version that
+  only one name gives do not count as another model; two different owners or versions do. A
+  router's own name (`openrouter/free`) does not say who answered, so nothing is verified on
+  it. When the failed call does not say which model answered, the name it asked for is used.
 - The judge must stay one model too. A verdict from another model than its earlier ones, or
-  from another maker than the judge you chose, counts as a judge error.
+  from another maker than the judge you chose, counts as a judge error. `judge_relation` now
+  goes by the model that really answered, so a judge that turns out to be the model being
+  fixed is reported as `self`.
 - New `FixResult.models`: the models that answered the re-runs (empty when no answer said).
 
 Fixes

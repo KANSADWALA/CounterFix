@@ -22,7 +22,9 @@ evidence. Measured numbers and their dates are in [Measured results](results.md)
   re-runs carry about as much information as one.
 * **The one-model rule reads the names providers give** ([details](fixes.md#one-model)). A
   provider that switches models and reports the old name, or serves one model from different
-  hosts or at different precision, is not noticed. Neither is a judge that changes inside
+  hosts or at different precision, is not noticed. Gemini, for one, answers
+  `gemini-flash-lite-latest` under that same name (seen 2027-01-02), so name a fixed version
+  rather than a `-latest` one. Also not noticed is a judge that changes inside
   an `evaluate()` metric, or between a diagnosis you made earlier and `fix()`.
 * **Only `verified` is a claim.** The other statuses describe the runs;
   `regression_detected` fires on a new failure in a single run of a change (from 0.5.3

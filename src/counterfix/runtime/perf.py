@@ -332,7 +332,9 @@ def speed_fix(
     # the retry and each change are only comparable when one model answered (0.5.7); an
     # alternative is another model on purpose, but it must stay the same one too
     budget = Budget(max_runs)
-    rerun = SameModelCaller(caller or _caller_for(record, None), budget, original=record.model)
+    rerun = SameModelCaller(
+        caller or _caller_for(record, None), budget, original=record.model or record.requested_model
+    )
     alternatives = [SameModelCaller(other, budget) for other in alternatives]
     result = SpeedFixResult(record_id=record.id, target_ms=target_ms)
     before = {
