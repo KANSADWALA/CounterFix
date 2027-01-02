@@ -28,7 +28,7 @@ status: VERIFIED
 
 1. **Find the cause** with the live checks and (unless `judge=False`) the judge checks.
 2. **Try a plain retry first**, up to `runs` times (6). If it passes so often that no
-   change could be shown to do better, the failure was not repeatable and no change is
+   change could be shown to do better in that many runs, no change is
    claimed as the fix.
 3. **Change one thing at a time**, most confident cause first: the interventions for
    each cause are listed on its [failure type page](failures/F1.md).
@@ -68,7 +68,7 @@ With 6 runs each and three changes to try (bar 0.0167):
 | 0/6 | 6/6 or 5/6 | yes |
 | 0/6 | 4/6 | no (p = 0.03) |
 | 1/6 | 6/6 | yes |
-| 2/6 or more | any | no: a retry passes too often to tell, so no change is claimed |
+| 2/6 or more | any | no: a retry passes too often to tell in 6 runs, so no change is claimed |
 
 These rates come from **simulations with fake models**, not from real models. On a
 simulated model that fails at random whatever the request says, so that no change can
@@ -82,6 +82,18 @@ verified in up to 91% of searches, with the call still failing. Since the correc
 same simulations give 0%. Independent runs are assumed: when a model answers the same
 way every time (temperature 0, a fixed seed, cached replies), six re-runs carry about as much
 information as one.
+
+<a id="more-runs"></a>
+**More runs can show a smaller gain.** The 2/6 row is a limit of 6 runs, not of the change.
+With 12 runs each, a change that passes 12/12 against a retry at 4/12 has p = 0.0007 and is
+verified. Raise both numbers, because `max_runs` caps the whole search:
+
+```python
+counterfix.fix(response, runs=12, max_runs=60)
+```
+
+Choose the number before you start. Adding runs until something passes makes a lucky result
+more likely.
 
 ## What the result says
 

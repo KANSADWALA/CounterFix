@@ -185,7 +185,10 @@ def fix_item(
         result.note = f"{blank} could not be scored on a plain retry, so no change can be compared"
         return result
     if result.retry.verified:
-        result.note = "a plain retry passes: the failure was not repeatable"
+        result.note = (
+            f"a plain retry passed {result.retry.passed}/{result.retry.observed}: too often for "
+            f"any change to be shown to do better in {runs} runs each"
+        )
         return result
     failures = sorted(diagnosis.model_failures, key=lambda f: -f.confidence)
     if not failures:
