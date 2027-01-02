@@ -70,18 +70,6 @@ With 6 runs each and three changes to try (bar 0.0167):
 | 1/6 | 6/6 | yes |
 | 2/6 or more | any | no: a retry passes too often to tell in 6 runs, so no change is claimed |
 
-<a id="more-runs"></a>
-**More runs can show a smaller gain.** The last row is a limit of 6 runs, not of the change.
-With 12 runs each, a change that passes 12/12 against a retry at 4/12 has p = 0.0007 and is
-verified. Raise both numbers, because `max_runs` caps the whole search:
-
-```python
-counterfix.fix(response, runs=12, max_runs=60)
-```
-
-Choose the number before you start. Adding runs until something passes makes a lucky result
-more likely.
-
 These rates come from **simulations with fake models**, not from real models. On a
 simulated model that fails at random whatever the request says, so that no change can
 help, this rule called a change verified in under 2% of searches at every failure rate
@@ -94,6 +82,18 @@ verified in up to 91% of searches, with the call still failing. Since the correc
 same simulations give 0%. Independent runs are assumed: when a model answers the same
 way every time (temperature 0, a fixed seed, cached replies), six re-runs carry about as much
 information as one.
+
+<a id="more-runs"></a>
+**More runs can show a smaller gain.** The 2/6 row is a limit of 6 runs, not of the change.
+With 12 runs each, a change that passes 12/12 against a retry at 4/12 has p = 0.0007 and is
+verified. Raise both numbers, because `max_runs` caps the whole search:
+
+```python
+counterfix.fix(response, runs=12, max_runs=60)
+```
+
+Choose the number before you start. Adding runs until something passes makes a lucky result
+more likely.
 
 ## What the result says
 
