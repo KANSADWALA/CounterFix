@@ -37,6 +37,7 @@ NoteKind = Literal[
     "not_checked",
     "reference",
     "your_check",
+    "other_model",
 ]
 
 
@@ -120,6 +121,9 @@ class FixResult(BaseModel):
     """The error, when the model could not be called (at all, or no longer: a daily quota
     used up part way, say). ``stopped`` says whether anything had been tested."""
     stopped: str = ""
+    models: list[str] = Field(default_factory=list)
+    """The models that answered the re-runs, as the provider names them (since 0.5.7). Empty
+    when the answers do not say: then counterfix could not check that one model gave them."""
     level: float | None = None
     """The p-value a change had to reach (``alpha`` over the number of changes)."""
     check: str | None = None
@@ -260,6 +264,7 @@ _NOTE_LABELS: dict[str, str] = {
     "harm_check": "harm check",
     "not_checked": "not checked",
     "reference": "not counted",
+    "other_model": "not compared",
 }
 
 

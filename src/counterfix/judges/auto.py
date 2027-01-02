@@ -27,6 +27,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, NamedTuple, cast
 
 from counterfix.judges.base import Judge
+from counterfix.judges.model_names import may_be_same_model
 
 ENV_VAR = "COUNTERFIX_JUDGE"
 KEY_ORDER = ("groq", "gemini", "openai", "openrouter")
@@ -290,7 +291,7 @@ def model_relation(judge_model: str, target_model: str | None) -> JudgeRelation:
     if not judge_model or not target_model:
         return "unknown"
     j, t = normalise_model(judge_model), normalise_model(target_model)
-    if _same_model(j, t):
+    if _same_model(j, t) or may_be_same_model(judge_model, target_model):
         return "self"
     ji, ti = model_identity(judge_model), model_identity(target_model)
     if ji.conflicting or ti.conflicting:
@@ -300,6 +301,13 @@ def model_relation(judge_model: str, target_model: str | None) -> JudgeRelation:
     if not (ji.trusted and ti.trusted):
         return "unknown"  # unknown, declared, or a family name only inside a custom name
     return "different_family"
+
+
+def _answered_as(judge: Any) -> list[str]:
+    """The models a counted judge's answers really came from (empty until it answered)."""
+    _, members = judge_structure(judge)
+    found = [getattr(getattr(m, "caller", None), "answered_by", None) for m in members]
+    return [name for names in found if isinstance(names, list) for name in names]
 
 
 def judge_relation(judge: Any, source: str, target_model: str | None) -> JudgeRelation:
@@ -318,7 +326,8 @@ def judge_relation(judge: Any, source: str, target_model: str | None) -> JudgeRe
     models = judge_models(judge)
     if not models:
         return "unknown"
-    relations = [model_relation(m, target_model) for m in models]
+    # the name it was chosen by and, once it answered, the model that did: the weaker counts
+    relations = [model_relation(m, target_model) for m in [*models, *_answered_as(judge)]]
     return min(relations, key=lambda r: RELATION_RANK[r])
 
 

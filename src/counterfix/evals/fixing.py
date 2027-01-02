@@ -79,13 +79,14 @@ def fix_item(
     a metric with a verdict on the item has none now (no token probabilities, say), is no
     evidence: no change is verified on it, and if it is a plain retry the search stops.
     """
-    from counterfix.core.budget import Budget, BudgetExceeded, CountedCaller
+    from counterfix.core.budget import Budget, BudgetExceeded
     from counterfix.detect import default_detectors
     from counterfix.fixes.engine import INTERVENTIONS
     from counterfix.fixes.verify import beatable, level, p_value, settled
+    from counterfix.judges.same_model import ModelChanged, SameModelCaller
 
     budget = Budget(max_runs)  # counts the calls really sent (H5)
-    caller = CountedCaller(caller, budget)
+    caller = SameModelCaller(caller, budget, original=record.model or record.requested_model)
     result = ItemFix()
     checks = default_detectors()
     before = {f.failure_type for f in diagnosis.model_failures}
@@ -105,6 +106,7 @@ def fix_item(
         if r.passed is not None
     }
     base = [0, 0]
+    switched: dict[int, str] = {}  # id of an attempt -> which other model answered a run of it
     unscored: dict[int, str] = {}  # id of an attempt -> the metric one of its runs could not score
 
     def trial(
@@ -124,6 +126,11 @@ def fix_item(
                 new = caller.complete(messages, **params)
             except BudgetExceeded:
                 attempt.runs -= 1
+                break
+            except ModelChanged as exc:  # says nothing about the change: no evidence
+                attempt.runs -= 1
+                switched[id(attempt)] = str(exc)
+                attempt.why_not.append(str(exc))
                 break
             except DailyLimitError:
                 raise
@@ -170,7 +177,10 @@ def fix_item(
         else:
             attempt.p_value = p_value(base[0], base[1], attempt.passed, attempt.observed)
             attempt.verified = (
-                attempt.passed > 0 and attempt.p_value <= at and id(attempt) not in unscored
+                attempt.passed > 0
+                and attempt.p_value <= at
+                and id(attempt) not in unscored
+                and id(attempt) not in switched
             )
         return attempt
 
@@ -181,6 +191,9 @@ def fix_item(
         is_retry=True,
     )
     base[0], base[1] = result.retry.passed, result.retry.observed
+    if other := switched.get(id(result.retry)):
+        result.note = f"{other}, so no change can be compared with the plain retry"
+        return result
     if blank := unscored.get(id(result.retry)):
         result.note = f"{blank} could not be scored on a plain retry, so no change can be compared"
         return result

@@ -25,6 +25,12 @@ provider behaves that way today.
 | LiteLLM callback | observes LiteLLM calls | n/a | **yes**: 2026-12-01, LiteLLM 1.109.1 to Groq `openai/gpt-oss-120b`, one sync and one async call, one diagnosis each (2 requests). Streaming, failed calls and double registration: offline only, with the real LiteLLM (`mock_response`, no network) |
 | LangChain callback, OpenTelemetry, MCP server, LlamaIndex | observe or export | n/a | **no**: offline with the real libraries |
 
+**Model names (2027-01-02, 0.5.7 code):** `fix()` compares the model names in the answers
+([one model per search](fixes.md#one-model)). In 14 live calls each, Gemini
+(`gemini-3.5-flash-lite`) and a local Ollama (`qwen2.5:3b`) answered under exactly the name
+asked for, as the model being fixed and as a judge, and `fix()` verified a cut-off answer on
+each. How OpenRouter names models has not been tested live.
+
 ## Rate limits and daily quotas
 
 Calls that counterfix makes (re-runs in `fix()`, judge calls) go through

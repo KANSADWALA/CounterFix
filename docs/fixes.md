@@ -95,6 +95,26 @@ counterfix.fix(response, runs=12, max_runs=60)
 Choose the number before you start. Adding runs until something passes makes a lucky result
 more likely.
 
+<a id="one-model"></a>
+**One model per search** (since 0.5.7). If a better model answers the changed calls, they pass
+more often whatever the change does. So the failed call, the plain retry and every change must
+be answered by the same model, as the provider names it in each answer:
+
+* counterfix never picks another model itself. It notices when the provider does: a router
+  such as `openrouter/free`, a fallback, or an alias that moved to a new version;
+* a change with such a run is never verified (`insufficient_evidence`). When it happens on the
+  plain retry, the search stops at once. Both models are named in the result;
+* `gpt-4o-mini` and `gpt-4o-mini-2024-07-18` count as one model, and so do names that differ
+  only by who serves them, an endpoint, `:free` or `-latest`. Two different versions do not, nor
+  do two owners (`team-a/custom-7b`, `team-b/custom-7b`);
+* when the failed call does not say which model answered, the name it asked for is used;
+* the judge must stay one model too. A verdict from another one counts as a judge error, and
+  `result.judge_relation` goes by the model that really answered as the judge. Here names
+  that only might be one model (`gemini-2.0-flash` and `gemini-2.0-flash-001`) count as `self`;
+* `result.models` lists the models that answered. When a provider leaves the name out,
+  counterfix uses the name the call asked for. When a `caller=` of your own returns no name at
+  all, `result.models` is empty and this check could not be made.
+
 ## What the result says
 
 Each change tried gets a status (`attempt.status`), and the result as a whole gets the
@@ -205,7 +225,8 @@ prescription is marked `verified=True`, so reports show it as tested.
 
 `fix()` re-runs the call through the guarded client that made it, or the provider named
 on the record (`groq`, `gemini`, `ollama`, `openai`, `openrouter`), or any `caller=` you
-pass (anything with `complete(messages, **params)`).
+pass (anything with `complete(messages, **params)`). A caller must use the model that gave
+the failed answer ([why](#one-model)).
 
 ## Learning per model
 

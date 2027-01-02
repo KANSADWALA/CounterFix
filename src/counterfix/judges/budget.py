@@ -10,10 +10,12 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from counterfix.core.budget import Budget, BudgetExceeded, CountedCaller
+from counterfix.core.budget import Budget, BudgetExceeded
+from counterfix.judges.auto import judge_structure
 from counterfix.judges.base import Judge, JudgeTask, Verdict
 from counterfix.judges.cache import CachedJudge
 from counterfix.judges.llm import JudgePanel, LLMJudge
+from counterfix.judges.same_model import SameModelCaller
 
 
 class _CountedJudge:
@@ -38,7 +40,7 @@ def counted(judge: Any, budget: Budget) -> Any:
     """A copy of ``judge`` whose calls are taken from ``budget``."""
     if isinstance(judge, LLMJudge):
         out = copy.copy(judge)
-        out.caller = CountedCaller(judge.caller, budget, "judge")
+        out.caller = SameModelCaller(judge.caller, budget, "judge", asked=judge.name)
         return out
     if isinstance(judge, JudgePanel):
         panel = copy.copy(judge)
@@ -51,4 +53,15 @@ def counted(judge: Any, budget: Budget) -> Any:
     return _CountedJudge(judge, budget)
 
 
-__all__ = ["counted"]
+def hold_relation(judge: Any, target: str | None) -> None:
+    """From here on, refuse a counted judge's first answer when the model that gives it is
+    closer to ``target`` than the name the judge was chosen by (or cannot be placed): what it
+    may decide was settled by that name. (A judge that already answered is known by its real
+    model.)"""
+    for member in judge_structure(judge)[1]:
+        caller = getattr(member, "caller", None)
+        if isinstance(caller, SameModelCaller):
+            caller.judges = target
+
+
+__all__ = ["counted", "hold_relation"]

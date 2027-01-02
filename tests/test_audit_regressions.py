@@ -1297,7 +1297,9 @@ class _JudgeModel:
             out = '{"label": "no_claims", "confidence": 0.9}'
         else:
             out = '{"label": "no_false_premise", "confidence": 0.9}'
-        return CallRecord(model="j", messages=[], response_text=out, finish_reason="stop")
+        return CallRecord(
+            model="gemini-judge-model", messages=[], response_text=out, finish_reason="stop"
+        )
 
 
 @pytest.mark.parametrize(

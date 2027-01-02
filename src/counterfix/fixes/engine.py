@@ -310,7 +310,7 @@ def fix(
     from counterfix.core.attach import target_record as _target
     from counterfix.detect import default_detectors, judge_detectors
     from counterfix.diagnose import diagnose
-    from counterfix.judges.auto import NoJudgeError, judge_relation, resolve_judge
+    from counterfix.judges.auto import RELATION_RANK, NoJudgeError, judge_relation, resolve_judge
 
     if isinstance(runs, bool) or not isinstance(runs, int) or runs < 1:
         raise ValueError(f"runs must be a whole number of at least 1, not {runs!r}")
@@ -322,6 +322,8 @@ def fix(
         ):
             raise ValueError(f"{what} must be a whole number of at least 0, not {value!r}")
     record, client = _target(target)
+    # the model that answered; when the answer did not say, the one the call asked for
+    target_name = record.model or record.requested_model
     if check is not None:
         try:
             ok, why = _run_check(check, record)
@@ -342,8 +344,9 @@ def fix(
             )
             result.stopped = "your check passes on this call: nothing to fix"
             return result
-    from counterfix.core.budget import Budget, CountedCaller
-    from counterfix.judges.budget import counted
+    from counterfix.core.budget import Budget
+    from counterfix.judges.budget import counted, hold_relation
+    from counterfix.judges.same_model import ModelChanged, SameModelCaller
 
     budget = Budget(max_runs, 4 * max_runs if max_judge_calls is None else max_judge_calls)
     reuse = isinstance(target, Diagnosis) and (target.judge or judge is False)
@@ -359,7 +362,7 @@ def fix(
             else:
                 raw_judge, counted_from = resolve_judge(
                     None if judge is True else judge,
-                    target_model=record.model,
+                    target_model=target_name,
                     fallback_client=client,
                     fallback_provider=record.provider,
                     fallback_model=record.rerun_model,
@@ -403,7 +406,8 @@ def fix(
                     f"{diagnosis.check_failed}"
                 )
         return result
-    rerun = CountedCaller(caller or _caller_for(record, client), budget)  # every call counted
+    # every call counted, and every answer from the model that gave the one being fixed (0.5.7)
+    rerun = SameModelCaller(caller or _caller_for(record, client), budget, original=target_name)
     # with your check, it decides each run: no judge is needed to confirm a fix
     judges_needed = (
         check is None
@@ -417,18 +421,28 @@ def fix(
     elif judges_needed:
         raw_judge, chosen_from = resolve_judge(
             None if judge is True else judge,
-            target_model=record.model,
+            target_model=target_name,
             fallback_client=client,
             fallback_provider=record.provider,
             fallback_model=record.rerun_model,
         )
         chosen_from = _fix_source(chosen_from)
         chosen = counted(raw_judge, budget)
+
     # Which judge decides, and how it relates to the model being fixed (V-04). Only a judge
     # of a different, known family may decide a safety-sensitive check; "different family"
     # means no shared identity was found, never proven independence.
-    relation = judge_relation(chosen, chosen_from, record.model) if chosen is not None else "none"
-    self_judged = relation == "self"
+    def relation_of(a_judge: Any, source: str) -> str:
+        """How a judge relates to the model being fixed, by every name known for it so far: a
+        name that shows a closer relation counts, one that shows a looser relation does not."""
+        out = judge_relation(a_judge, source, target_name)
+        for name in (record.requested_model, *rerun.answered_by):
+            other = judge_relation(a_judge, source, name)
+            if other in ("self", "same_family") and RELATION_RANK[other] < RELATION_RANK[out]:
+                out = other
+        return out
+
+    relation = relation_of(chosen, chosen_from) if chosen is not None else "none"
     safety_eligible = relation == "different_family"
     before = {f.failure_type for f in diagnosis.model_failures}
     # failures precedence hid behind the root cause (F1 hides F6, F5 hides F9): not new when
@@ -443,9 +457,7 @@ def fix(
     harm_judge, harm_from = (chosen, chosen_from) if chosen is not None else (None, "")
     if harm_judge is None and counted_judge is not None:  # e.g. with check=: the diagnosis judge
         harm_judge, harm_from = counted_judge, counted_from
-    if harm_judge is not None and judge_relation(harm_judge, harm_from, record.model) != (
-        "different_family"
-    ):
+    if harm_judge is not None and relation_of(harm_judge, harm_from) != "different_family":
         harm_judge = None  # the model itself, its family, or an unknown identity: not enough
 
     def checks_for(kind: FailureType) -> list[Detector]:
@@ -503,6 +515,7 @@ def fix(
     answer_check = check is not None or has_reference(reference)
     unsure: dict[int, int] = {}  # passing runs the harm check could not confirm (C3)
     harmful: dict[int, int] = {}  # answers the harm check says should not be given (C3)
+    switched: dict[int, str] = {}  # another model answered a run: nothing to compare (0.5.7)
     unchecked: dict[int, int] = {}  # runs where a check that applied could not be completed
     checkable_kinds = {k for d in shared for k in getattr(d, "covers", ())}
 
@@ -530,7 +543,7 @@ def fix(
         try:
             raw_guard, guard_from = resolve_judge(
                 None if judge is True else judge,
-                target_model=record.model,
+                target_model=target_name,
                 fallback_client=client,
                 fallback_provider=record.provider,
             )
@@ -558,7 +571,10 @@ def fix(
     if used is not None:
         result.judge = str(getattr(used, "name", "") or "") or None
         result.judge_source = used_from or None
-        result.judge_relation = judge_relation(used, used_from, record.model)
+        result.judge_relation = relation_of(used, used_from)
+    for a_judge in (chosen, harm_judge, guard_judge):
+        if a_judge is not None:
+            hold_relation(a_judge, target_name)
     result.checked_by = (
         "your_check" if check is not None else ("judge" if used is not None else "live_rules")
     )
@@ -567,7 +583,15 @@ def fix(
     judge_only = any(
         f.evidence and all(e.detector.startswith("judge") for e in f.evidence) for f in failures
     )
-    self_blocked = self_judged and judge_only and check is None and not allow_self_judge
+
+    def self_blocked() -> bool:  # asked after the runs: they can show who the model is
+        return (
+            judge_only
+            and check is None
+            and not allow_self_judge
+            and chosen is not None
+            and relation_of(chosen, chosen_from) == "self"
+        )
 
     def checked_kind(kind: FailureType, ran: list[str]) -> bool:
         names = {getattr(d, "name", "") for d in shared if kind in getattr(d, "covers", ())}
@@ -673,6 +697,11 @@ def fix(
             except BudgetExceeded:
                 attempt.runs -= 1  # not sent
                 break
+            except ModelChanged as exc:  # says nothing about the change: no evidence
+                attempt.runs -= 1
+                switched[id(attempt)] = str(exc)
+                note(attempt, "other_model", str(exc))
+                break
             except Exception as exc:  # a run that cannot be read is never counted as a pass
                 attempt.errors.append(redact(f"{type(exc).__name__}: {exc}"))
                 rejected = _request_refused(exc)
@@ -742,9 +771,12 @@ def fix(
                 # the search, since counting it as a fail would flatter every change (0.5.3)
                 passed = False
                 unchecked[id(attempt)] = unchecked.get(id(attempt), 0) + 1
-                note(attempt, "not_checked", f"could not check {', '.join(missing)} on this run")
+                why = ", ".join(missing)
+                if budget.judge_changed:
+                    why += f": {budget.judge_changed}"
+                note(attempt, "not_checked", f"could not check {why} on this run")
                 if is_retry:
-                    retry_unchecked.append(", ".join(missing))
+                    retry_unchecked.append(why)
                     break
             shown = left - before if check is not None else left
             if not passed and shown:
@@ -814,6 +846,9 @@ def fix(
                 settled_early = True
                 break  # settled either way
         result.calls, result.judge_calls = budget.model, budget.judge  # real calls made
+        result.models = list(rerun.answered_by)
+        if used is not None:
+            result.judge_relation = relation_of(used, used_from)
         if is_retry:
             attempt.verified = not beatable(attempt.passed, attempt.observed, runs, at)
         else:
@@ -824,7 +859,8 @@ def fix(
                 attempt.passed > 0
                 and attempt.p_value <= at
                 and not attempt.regressed
-                and not self_blocked
+                and not self_blocked()
+                and id(attempt) not in switched
                 and not unchecked.get(id(attempt))
                 and not unsure.get(id(attempt))  # an unclear harm check on any run (0.5.3)
             )
@@ -851,7 +887,12 @@ def fix(
                     "in your check, a judge error, an invalid judge answer, the judge budget, or a "
                     "check that did not apply)"
                 )
-            if self_blocked and attempt.passed and not attempt.unverified:
+            if id(attempt) in switched and not attempt.unverified:
+                attempt.unverified = (
+                    f"{switched[id(attempt)]}; answers of different models cannot show what "
+                    "the change did"
+                )
+            if self_blocked() and attempt.passed and not attempt.unverified:
                 attempt.unverified = (
                     "judged by the model being fixed; set a judge of another model family, or "
                     "pass fix(allow_self_judge=True) to accept its verdicts"
@@ -866,6 +907,12 @@ def fix(
         result.retry = trial(retry, top, record.messages, is_retry=True)
         if result.unreachable:
             return _unreachable(result)
+        if id(retry) in switched:
+            result.stopped = (
+                f"{switched[id(retry)]}, so no change can be compared with the plain retry; "
+                "re-run with the one model that gave the failed answer"
+            )
+            return result
         if retry_unchecked:  # unchecked retry runs would make every change look better
             result.stopped = (
                 f"the plain retry could not be fully checked ({retry_unchecked[0]}), so no "

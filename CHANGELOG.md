@@ -2,11 +2,49 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## 0.5.7 (2027-01-02)
 
+**A fix is verified only on answers of one model.** If you call models through a router or
+with fallbacks, upgrade: up to 0.5.6 a better model answering the changed calls could be
+reported as a verified fix. Also a clearer message and a working OpenRouter default.
+
+Verdict (stricter; the statistical test did not change)
+- Every re-run must be answered by the model that answered the failed call, and the plain
+  retry and every change by the same one. A provider can switch models between requests (a
+  router such as `openrouter/free`, a fallback, an alias that moved to a new version).
+  `fix()`, `evaluate(fix=N)` and `speed_fix()` now stop using such a run: a change is never
+  verified on it, and on the plain retry the search stops at once and names both models.
+- Who serves a model, its endpoint, a `:free` or `-latest` tag, and an owner or version that
+  only one name gives do not count as another model; two different owners or versions do. A
+  router's own name (`openrouter/free`) does not say who answered, so nothing is verified on
+  it. When the failed call does not say which model answered, the name it asked for is used.
+- The judge must stay one model too. A verdict from another model than its earlier ones, or
+  from another maker than the judge you chose, counts as a judge error. `judge_relation` now
+  goes by the model that really answered, so a judge that turns out to be the model being
+  fixed is reported as `self`. So is a judge whose name only might be that model:
+  `gemini-2.0-flash` and `gemini-2.0-flash-001`, `qwen2.5` and `qwen2.5:7b`,
+  `gemini-flash-latest` and `gemini-3.5-flash`. As before, `allow_self_judge=True` accepts it.
+- New `FixResult.models`: the models that answered the re-runs (empty when no answer said).
+
+Fixes
 - When the plain retry passes too often, `result.stopped` now says that this holds for the
   number of runs used, and suggests more: `fix(runs=12, max_runs=60)`. Before, it read as if
-  no change could ever be shown to do better. What counts as verified did not change.
+  no change could ever be shown to do better. A reader pointed this out. The note in
+  `evaluate(fix=N)` no longer says "the failure was not repeatable" in the same case.
+- The default OpenRouter model and judge are now `google/gemma-4-31b-it:free`. OpenRouter no
+  longer lists `openai/gpt-oss-20b:free`, so `openrouter` without a model name could not
+  work. The new default was checked against OpenRouter's model list, not with a live call.
+
+Project
+- A daily GitHub check that the default OpenRouter model is still listed, free and able to do
+  what a judge needs. It only reports; a maintainer picks a new default.
+
+Docs
+- "One model per search" in `docs/fixes.md`.
+- A [live demo](https://huggingface.co/spaces/ShubhamKansadwala/counterfix) that runs
+  counterfix in your browser, and a rewritten Colab notebook that needs no API key.
+- "More runs can show a smaller gain" in `docs/fixes.md`.
+- Third-party notices, a citation file and a code of conduct.
 
 ## 0.5.6 (2027-01-01)
 
