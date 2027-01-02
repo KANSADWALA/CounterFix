@@ -2,6 +2,31 @@
 
 All notable changes to counterfix. Versions follow [semantic versioning](https://semver.org).
 
+## 0.5.8 (2027-01-02)
+
+**A wrong calculation could be reported as a verified fix.** If you use `fix()` with a judge on
+prompts that need arithmetic or counting, upgrade: when the judge said an answer could be
+computed but gave no calculation, the F8 check treated the answer as correct.
+
+Verdict (stricter; the statistical test did not change)
+- The F8 check now reports "not checked" when the judge gives no calculation, writes only a
+  result (`28`, `{"total": 28}`) instead of one, or gives a yes/no result that the answer cannot
+  be compared with. A run that is not checked never passes, so nothing is verified on it. An
+  independent reviewer found the first case.
+- Calculations asked for in words ("twelve plus five") are checked too.
+
+Fixes
+- A prompt that only moves values around ("Return the user as JSON: Priya, 29") no longer
+  blocks a fix. The number started the F8 check, the judge wrote the JSON object as its
+  "calculation", and the run ended as INSUFFICIENT EVIDENCE. The judge is now told that copied
+  values need no calculation. If it still writes them down, that is accepted only when each
+  value is in the prompt and in the answer, and the prompt asks for nothing more than copying.
+- A run that could not be checked now says why, for example `could not check computation (the
+  judge gave a result instead of a calculation)`.
+
+The judge's F8 instructions changed, so the F8 scores in the docs, measured with the old
+instructions, have not been measured again with a live judge.
+
 ## 0.5.7 (2027-01-02)
 
 **A fix is verified only on answers of one model.** If you call models through a router or

@@ -1110,7 +1110,11 @@ class RagJudge:
     def ask(self, task: JudgeTask) -> Verdict:
         if self.context == "error":
             return Verdict(task=task.name, label="error", confidence=0.0, reason="timeout")
-        labels = {"RAG_context_use": self.context, "F4_hallucination": "no_claims"}
+        labels = {
+            "F8_computation": "not_computable",
+            "RAG_context_use": self.context,
+            "F4_hallucination": "no_claims",
+        }
         label = labels.get(task.name, task.labels[0])
         return Verdict(task=task.name, label=label, confidence=0.9, judge=self.name)
 

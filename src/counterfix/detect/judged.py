@@ -3,10 +3,11 @@ of ``default_detectors()`` and never run in live mode. Use ``judge_detectors(jud
 
 from __future__ import annotations
 
+import ast
 import re
 from typing import Any
 
-from counterfix._internal.safe_eval import UnsafeExpression, safe_eval
+from counterfix._internal.safe_eval import MAX_LEN, UnsafeExpression, safe_eval
 from counterfix._internal.text import normalise_numbers
 from counterfix.core.config import Config
 from counterfix.core.detector import CheckUnavailable, Detector, SkipCheck
@@ -361,11 +362,65 @@ def _yes_no(answer: str) -> bool | None:
     return True if word in ("yes", "true") else False if word in ("no", "false") else None
 
 
-_COMPUTE_HINT = re.compile(
-    r"\d|\b(?:how many|count|sum|total|multipl\w*|divid\w*|power|square|percent\w*|"
-    r"calculat\w*|average|reverse\w*|backwards|letters?|digits?|characters?)\b",
+_MATHS_WORDS = (
+    r"how many|count|sum|total|multipl\w*|divid\w*|power|square|percent\w*|"
+    r"calculat\w*|average|reverse\w*|backwards|letters?|digits?|characters?|"
+    r"plus|minus|times|subtract\w*"
+)
+_COMPUTE_HINT = re.compile(rf"\d|\b(?:{_MATHS_WORDS})\b", re.IGNORECASE)
+# Words and signs of a request that needs more than copying. A word too many only means the
+# judge's copy is not accepted (the run is "not checked"), never that an answer is.
+_MORE_THAN_COPYING = re.compile(
+    rf"\?|%|=|\d\s*[+*\xd7\xf7^]\s*\d|\d\s+[-\u2013/]\s+\d|\b(?:{_MATHS_WORDS}|"
+    r"how much|how old|comput\w*|between|since|until|duration|elapsed|solve|"
+    r"evaluate|add|added|difference|product|ratio|remain\w*|convert\w*|round\w*|"
+    r"estimat\w*|max\w*|min|minimum|median|mean|sort\w*|rank\w*|compar\w*|which|more|less|"
+    r"than|double|triple|half|twice|increase\w*|decrease\w*|discount\w*|tax|interest|ago|"
+    r"later|next|previous|(?:old|young|new|lat|earli|larg|bigg|small|high|low|great|long|short|"
+    r"cheap|near|clos|fast|slow)(?:er|est)|older|later|earlier|least|most|encod\w*|decod\w*)\b",
     re.IGNORECASE,
 )
+
+
+def _written_values(expression: str) -> list[Any] | None:
+    """The values an expression only writes down ("29", "{'age': 29}", "str([1, 2])"), or
+    None when it works something out, or is not Python."""
+
+    def read(node: ast.AST) -> list[Any]:
+        if isinstance(node, ast.Constant):
+            return [node.value]
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            (value,) = read(node.operand)
+            return [-value]
+        if isinstance(node, ast.List | ast.Tuple | ast.Dict):
+            items = node.values if isinstance(node, ast.Dict) else node.elts
+            return [value for item in items for value in read(item)]
+        if (
+            isinstance(node, ast.Call)
+            and len(node.args) == 1
+            and ast.unparse(node.func) in ("str", "int", "float", "list", "json.dumps")
+        ):
+            return read(node.args[0])
+        raise ValueError("it computes something")
+
+    if len(expression) > MAX_LEN:
+        return None
+    try:
+        return read(ast.parse(expression, mode="eval").body)
+    except (SyntaxError, ValueError, TypeError, RecursionError, MemoryError):
+        return None
+
+
+def _states(text: str, value: Any) -> bool:
+    """Whether ``text`` holds this very value, as a whole word or number."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        numbers = _NUMBER.findall(normalise_numbers(text))
+        # the "09" of a date is not the number 9
+        numbers = [n for n in numbers if not re.match(r"-?0\d", n)]
+        return any(float(n.replace(",", "")) == value for n in numbers)
+    if not isinstance(value, str) or not value.strip():
+        return False
+    return re.search(rf"(?<!\w){re.escape(value.strip())}(?!\w)", text) is not None
 
 
 class ComputationCheck(_JudgeCheck):
@@ -382,20 +437,39 @@ class ComputationCheck(_JudgeCheck):
             raise SkipCheck("no computation in the request")
         verdict = self._ask(tasks.computation(record))
         expression = str(verdict.extra.get("expression") or "").strip()
-        if verdict.label != "computable" or not expression:
+        if verdict.label != "computable":
             return []
+        if not expression:  # not "nothing wrong": the answer was never compared (0.5.8)
+            raise CheckUnavailable("the judge gave no calculation to check the answer with")
+        written = _written_values(expression)
+        if written is not None:
+            # The judge worked nothing out. Fine when the request only moves values around
+            # ("put name and age in JSON") and the answer has each of them; otherwise it is
+            # the judge's own result, which is never trusted.
+            request = record.prompt_text
+            if (
+                written
+                and not _MORE_THAN_COPYING.search(request)
+                and all(_states(request, v) and _states(record.answer_text, v) for v in written)
+            ):
+                return []
+            raise CheckUnavailable("the judge gave a result instead of a calculation")
         try:
             expected = safe_eval(expression)
         except (UnsafeExpression, ValueError, TypeError, ZeroDivisionError, IndexError) as exc:
             raise CheckUnavailable(f"could not evaluate the judge's expression: {exc}") from exc
         if isinstance(expected, list | tuple):
             raise CheckUnavailable("the judge's expression did not produce a single value")
+        if isinstance(expected, str) and not expected.strip():
+            raise CheckUnavailable("the judge's expression gave an empty result")
         if isinstance(expected, bool):
             # A yes/no fact ('is 0.1 + 0.2 == 0.3?'). Only checkable when the answer opens
             # with yes/no; "9.9 is larger" cannot be matched against True or False.
             said = _yes_no(record.answer_text)
             if said is None:
-                raise SkipCheck("a yes/no result, but the answer does not start with yes or no")
+                raise CheckUnavailable(
+                    "a yes/no result, but the answer does not start with yes or no"
+                )
             if said == expected:
                 return []
         elif answer_contains(record.answer_text, expected):

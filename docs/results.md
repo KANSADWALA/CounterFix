@@ -63,6 +63,9 @@ cut-off answer that gemini-3.5-flash-lite and gemma-4-31b-it call a refusal (fla
 alone also flags F1-004, outvoted). With 4 positives in 108 answers, read it as rough.
 Before, F3 was 2 of 2 flags right, with 1 of the 3 missed.
 
+The F8 judge task changed in 0.5.8 and has not been measured again with live judges. The new
+F8 rules alone give the same F8 numbers on the cached verdicts of the old task.
+
 Weak spots: F9 (2 false alarms), F5, F6 and F3 (1 each). F6 had 2 labelled failures
 until the human spot check relabelled F6-004 as F4 only; the panel still flags F6 there. Full tables, per-judge numbers and
 every misjudged item: `bench/results/judges.md` and `judges.json`.
